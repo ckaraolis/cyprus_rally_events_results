@@ -562,6 +562,8 @@ export function EventEditor({ event: initial }: Props) {
   } | null>(null);
   const liveSaveInFlightRef = useRef(false);
   const liveSaveQueuedRef = useRef<Entry[] | null>(null);
+  /** Serialize ALGE trigger applies so dual start/finish handlers cannot clobber each other. */
+  const algeTriggerChainRef = useRef<Promise<void>>(Promise.resolve());
   const [activeTab, setActiveTab] = useState<AdminTab>("details");
   useEffect(() => {
     if (
@@ -1373,14 +1375,32 @@ export function EventEditor({ event: initial }: Props) {
           }
         }
       } else {
-        subscriptions.push({
-          topic: `/topic/device/${algeStartDeviceId.trim()}/trigger`,
-          forcedTrigger: "start",
-        });
-        subscriptions.push({
-          topic: `/topic/device/${algeFinishDeviceId.trim()}/trigger`,
-          forcedTrigger: "finish",
-        });
+        // Speed: one TIMY often runs both start + finish (ch 0 / ch 1). Subscribe
+        // once in that case and route by timingChannel — dual handlers race and
+        // can drop the finish write.
+        const startDev = algeStartDeviceId.trim();
+        const finishDev = algeFinishDeviceId.trim();
+        if (startDev && finishDev && startDev === finishDev) {
+          subscriptions.push({
+            topic: `/topic/device/${startDev}/trigger`,
+            forcedTrigger: null,
+          });
+        } else {
+          if (startDev) {
+            subscriptions.push({
+              topic: `/topic/device/${startDev}/trigger`,
+              forcedTrigger: "start",
+              expectedChannelId: algeStartChannelId.trim() || "0",
+            });
+          }
+          if (finishDev) {
+            subscriptions.push({
+              topic: `/topic/device/${finishDev}/trigger`,
+              forcedTrigger: "finish",
+              expectedChannelId: algeFinishChannelId.trim() || "1",
+            });
+          }
+        }
       }
       const uniqueSubscriptions = subscriptions.filter(
         (s, i, arr) =>
@@ -1410,7 +1430,7 @@ export function EventEditor({ event: initial }: Props) {
         setStreamInfo(`Connected (${topicLabel})`);
         for (const sub of uniqueSubscriptions) {
           client.subscribe(sub.topic, (message) => {
-            void (async () => {
+            const run = async () => {
               try {
                 setStreamLastPayload(message.body.slice(0, 1000));
                 const payload = JSON.parse(message.body) as {
@@ -1470,11 +1490,7 @@ export function EventEditor({ event: initial }: Props) {
                   );
                   return;
                 }
-                if (
-                  sub.expectedChannelId &&
-                  !Number.isNaN(timingChannelNum) &&
-                  metaRef.current.type === "rally"
-                ) {
+                if (sub.expectedChannelId && !Number.isNaN(timingChannelNum)) {
                   const expectedChannelNum = Number.parseInt(
                     sub.expectedChannelId.replace(/^[^0-9]*/, ""),
                     10,
@@ -1529,21 +1545,46 @@ export function EventEditor({ event: initial }: Props) {
                 const activeRallyStage = activeRallyStageId
                   ? stagesRef.current.find((s) => s.id === activeRallyStageId)
                   : undefined;
-                const finishChannelNum = Number.parseInt(algeFinishChannelId, 10);
-                const activeTrigger: "start" | "finish" =
-                  sub.forcedTrigger ??
-                  (metaRef.current.type === "rally"
-                    ? "finish"
-                    : !Number.isNaN(timingChannelNum) &&
-                        !Number.isNaN(finishChannelNum) &&
-                        timingChannelNum === finishChannelNum
-                      ? "finish"
-                      : !Number.isNaN(timingChannelNum) &&
-                          !Number.isNaN(Number.parseInt(algeStartChannelId, 10)) &&
-                          timingChannelNum ===
-                            Number.parseInt(algeStartChannelId, 10)
-                        ? "start"
-                        : "start");
+                const startChannelNum = Number.parseInt(
+                  (
+                    (metaRef.current.type === "rally" && activeRallyStageId
+                      ? metaRef.current.rallyStageAlgeConfig[activeRallyStageId]
+                          ?.startChannelId
+                      : algeStartChannelId) ?? "0"
+                  ).replace(/^[^0-9]*/, ""),
+                  10,
+                );
+                const finishChannelNum = Number.parseInt(
+                  (
+                    (metaRef.current.type === "rally" && activeRallyStageId
+                      ? metaRef.current.rallyStageAlgeConfig[activeRallyStageId]
+                          ?.finishChannelId
+                      : algeFinishChannelId) ?? "1"
+                  ).replace(/^[^0-9]*/, ""),
+                  10,
+                );
+                // Separate start/finish device subs already carry forcedTrigger after
+                // channel filter. Same-device (forcedTrigger null) routes by timingChannel.
+                let activeTrigger: "start" | "finish" | null = sub.forcedTrigger;
+                if (activeTrigger == null && !Number.isNaN(timingChannelNum)) {
+                  if (
+                    !Number.isNaN(finishChannelNum) &&
+                    timingChannelNum === finishChannelNum
+                  ) {
+                    activeTrigger = "finish";
+                  } else if (
+                    !Number.isNaN(startChannelNum) &&
+                    timingChannelNum === startChannelNum
+                  ) {
+                    activeTrigger = "start";
+                  }
+                }
+                if (activeTrigger == null) {
+                  setStreamInfo(
+                    `Connected (${topicLabel}) · ignored trigger: cannot tell start vs finish (ch=${timingChannelRaw || "?"} · set Start/Finish Channel or use separate devices) (${sub.topic})`,
+                  );
+                  return;
+                }
 
                 const gpsAuto =
                   mNow.gpsAlgeAutoBib === true && mNow.type === "rally";
@@ -1636,7 +1677,10 @@ export function EventEditor({ event: initial }: Props) {
                   `Connected (${topicLabel}) · could not parse trigger from ${sub.topic}: ${e instanceof Error ? e.message : "unknown error"}`,
                 );
               }
-            })();
+            };
+            algeTriggerChainRef.current = algeTriggerChainRef.current
+              .then(run)
+              .catch(() => undefined);
           });
         }
       };
@@ -4379,7 +4423,9 @@ export function EventEditor({ event: initial }: Props) {
                 </select>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400">
                   Live: ALGE stream can apply times. Scheduled or Completed: use manual
-                  fields only; triggers are ignored.
+                  fields only; triggers are ignored. Same Start/Finish Device ID is OK —
+                  use Start Channel vs Finish Channel (usually 0 and 1). Reconnect after
+                  changing devices.
                 </span>
               </div>
             ) : (
