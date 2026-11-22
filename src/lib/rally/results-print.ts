@@ -78,6 +78,11 @@ export function buildLandscapeResultsPdfHtml(input: {
   rallyLegLayout?: boolean;
   /** Shakedown: Pos/#, Driver, Co-driver, Car, Class, 1..N, Best, Diff. */
   shakedownLayout?: boolean;
+  /**
+   * Speed Best / Official Final:
+   * narrow Pos/#, Driver + Car left (unchanged width), remaining cols equal + centered.
+   */
+  speedClassificationLayout?: boolean;
   /** Active shakedown pass count (2 or 3) when shakedownLayout is set. */
   shakedownPassCount?: 2 | 3;
   /** Number of per-stage columns (SS1..) when rallyLegLayout is set. */
@@ -92,6 +97,7 @@ export function buildLandscapeResultsPdfHtml(input: {
   const rallyLayout = input.rallyClassificationLayout === true;
   const legLayout = input.rallyLegLayout === true;
   const shakedownLayout = input.shakedownLayout === true;
+  const speedLayout = input.speedClassificationLayout === true;
   const shakedownPassCount =
     input.shakedownPassCount === 2 ? 2 : shakedownLayout ? 3 : 0;
   const legStageCount = Math.max(0, input.legStageCount ?? 0);
@@ -99,9 +105,11 @@ export function buildLandscapeResultsPdfHtml(input: {
   const centerFrom =
     input.centerFromCol != null
       ? input.centerFromCol
-      : rallyLayout || legLayout
-        ? 5
-        : Math.max(0, colCount - 2);
+      : speedLayout
+        ? 4
+        : rallyLayout || legLayout
+          ? 5
+          : Math.max(0, colCount - 2);
   // More columns (e.g. LEG with many SS) need a tighter base size.
   const colTighten =
     colCount >= 14 ? 1.5 : colCount >= 12 ? 1 : colCount >= 10 ? 0.5 : 0;
@@ -174,6 +182,17 @@ export function buildLandscapeResultsPdfHtml(input: {
       <col class="c-driver" /><col class="c-codriver" /><col class="c-car" /><col class="c-class" />
       <col class="c-time" /><col class="c-time" /><col class="c-time" /><col class="c-diff" />
     </colgroup>`;
+  } else if (speedLayout && colCount >= 8) {
+    // Pos, #, Driver, Car, then equal Class / runs / Best / Diff
+    const equalCols = Array.from(
+      { length: Math.max(0, colCount - 4) },
+      () => '<col class="c-eq" />',
+    ).join("");
+    colgroup = `<colgroup>
+      <col class="c-pos" /><col class="c-num" />
+      <col class="c-driver" /><col class="c-car" />
+      ${equalCols}
+    </colgroup>`;
   } else if (input.narrowPosNum || rallyLayout || legLayout) {
     colgroup = `<colgroup><col class="c-pos" /><col class="c-num" />${input.columns
       .slice(2)
@@ -200,6 +219,9 @@ export function buildLandscapeResultsPdfHtml(input: {
   const classWidthPct = legLayout ? "4.2%" : "4.8%";
   const passWidthPct = "7.2%";
   const timeWidthPct = legLayout ? `${legTimeWidthPct}%` : "7.2%";
+  const speedEqualCount = speedLayout ? Math.max(1, colCount - 4) : 1;
+  // Pos+#+Driver+Car ≈ 2.2+1.8+14.5+12.5 = 31%; remainder shared equally.
+  const speedEqualWidthPct = `${((100 - 2.2 - 1.8 - 14.5 - 12.5) / speedEqualCount).toFixed(2)}%`;
 
   const headerHtml = branded
     ? buildCyprusRallyPrintHeaderHtml({
@@ -227,8 +249,8 @@ export function buildLandscapeResultsPdfHtml(input: {
   th { background: #f0f0f0; font-weight: 700; }
   th.c, td.c { text-align: center; }
   th.l, td.l { text-align: left; }
-  col.c-pos { width: ${legLayout ? "3.2%" : "3.6%"}; }
-  col.c-num { width: ${legLayout ? "2.4%" : "2.8%"}; }
+  col.c-pos { width: ${speedLayout ? "2.2%" : legLayout ? "3.2%" : "3.6%"}; }
+  col.c-num { width: ${speedLayout ? "1.8%" : legLayout ? "2.4%" : "2.8%"}; }
   th:nth-child(1), th:nth-child(2), td:nth-child(1), td:nth-child(2) { white-space: nowrap; word-wrap: normal; overflow: visible; }
   col.c-driver, col.c-codriver { width: ${driverWidthPct}; }
   col.c-car { width: ${carWidthPct}; }
@@ -237,6 +259,7 @@ export function buildLandscapeResultsPdfHtml(input: {
   col.c-pass { width: ${passWidthPct}; }
   col.c-time { width: ${timeWidthPct}; }
   col.c-diff { width: ${timeWidthPct}; }
+  col.c-eq { width: ${speedEqualWidthPct}; }
   .footnote { margin: 3mm 0 0; font-size: 8pt; font-weight: 500; color: #333; }
   @media print { @page { size: A4 landscape; margin: 8mm; } html, body { margin: 0; } .page { width: auto; overflow: visible; } table { width: 100% !important; } }
   @media screen { body { padding: 12px; background: #e8e8e8; } .page { background: #fff; padding: 8mm; box-shadow: 0 1px 6px rgba(0,0,0,.2); } }
@@ -829,6 +852,8 @@ export async function printSpeedRunResultsPdf(
           columns,
           tableRows,
           logoUrl,
+          speedClassificationLayout: true,
+          centerFromCol: 4,
         });
       },
       printOpts,
@@ -892,6 +917,8 @@ export async function printSpeedFinalResultsPdf(
         columns,
         tableRows,
         logoUrl: normalizePrintLogoUrl(input.logoUrl),
+        speedClassificationLayout: true,
+        centerFromCol: 4,
       });
     },
     {
