@@ -70,8 +70,14 @@ import {
 } from "@/lib/rally/shakedown-passes";
 import { AdminCountrySelect } from "./admin-country-select";
 import {
+  durationMsToNotionalClocks,
+  findRally2ClassBestRef,
+  formatDurationMs,
+  listRally2ClassBestRefs,
+  RALLY2_NOTIONAL_ADDITION_MS,
   speedRunLabels,
   stageAllowsRally2,
+  type Rally2ClassBestRef,
 } from "@/lib/rally/results-timing";
 import {
   buildOfficialFinalResultRows,
@@ -443,6 +449,10 @@ export function EventEditor({ event: initial }: Props) {
       : "fastest-run") as SpeedBestMode,
     gpsAlgeAutoBib: initial.gpsAlgeAutoBib === true,
     gpsServerUrl: (initial.gpsServerUrl ?? "").trim().replace(/\/$/, ""),
+    clerkOfTheCourse: initial.clerkOfTheCourse ?? "",
+    steward1: initial.steward1 ?? "",
+    steward2: initial.steward2 ?? "",
+    steward3: initial.steward3 ?? "",
   });
   const [stages, setStages] = useState<Stage[]>(() =>
     sortStagesByKindThenOrder(
@@ -588,6 +598,10 @@ export function EventEditor({ event: initial }: Props) {
       intervalMin: "2",
     },
   ]);
+  const [rally2Modal, setRally2Modal] = useState<{
+    entryId: string;
+    selectedClass: string;
+  } | null>(null);
   const metaRef = useRef(meta);
   const entriesRef = useRef(entries);
   const stagesRef = useRef(stages);
@@ -851,6 +865,7 @@ export function EventEditor({ event: initial }: Props) {
       intervalMinutes: currentLegStartingOrder.intervalMinutes,
       startTimeByEntryId: currentLegStartingOrder.startTimeByEntryId ?? {},
       stages,
+      clerkOfTheCourse: meta.clerkOfTheCourse,
     });
   }
 
@@ -2383,6 +2398,7 @@ export function EventEditor({ event: initial }: Props) {
       stage,
       allStages: sortedStages,
       mode,
+      clerkOfTheCourse: meta.clerkOfTheCourse,
     });
   }
   function printRallyLeg(leg: number, _stagesInLeg: Stage[]) {
@@ -2396,6 +2412,7 @@ export function EventEditor({ event: initial }: Props) {
       leg,
       stagesInLeg: stagesForSheet,
       allStages: sortedStages,
+      clerkOfTheCourse: meta.clerkOfTheCourse,
     });
   }
   function printSpeedRun(runId: SpeedPrintRunId, label: string) {
@@ -2406,6 +2423,7 @@ export function EventEditor({ event: initial }: Props) {
       runId,
       label,
       speedBestMode,
+      clerkOfTheCourse: meta.clerkOfTheCourse,
     });
   }
   const getTimingValuesForEntry = (
@@ -2548,19 +2566,19 @@ export function EventEditor({ event: initial }: Props) {
       run3FinishTime: "",
     };
   };
-  const setRally2ForEntry = (entryId: string, next: boolean) => {
+  const clearRally2ForEntry = (entryId: string) => {
     if (!isRally2Timing || !selectedRallyTimingStage) return;
     applyTimingEntryUpdate((prev) =>
       prev.map((row) => {
         if (row.id !== entryId) return row;
         const blob = parseRallyStageTimingBlob(row.trialStartTime ?? "");
         const current = blob[selectedRallyTimingStage.id] ?? {};
+        // Drop notional clocks with the flag; keep jump-start penalty fields.
         blob[selectedRallyTimingStage.id] = {
-          startTime: current.startTime ?? "",
-          finishTime: current.finishTime ?? "",
+          startTime: "",
+          finishTime: "",
           penalty: current.penalty ?? "",
           penaltyNote: current.penaltyNote ?? "",
-          ...(next ? { rally2: true } : {}),
           ...(current.passes ? { passes: current.passes } : {}),
         };
         return {
@@ -2576,6 +2594,72 @@ export function EventEditor({ event: initial }: Props) {
         };
       }),
     );
+  };
+  const openRally2Modal = (entryId: string) => {
+    if (!isRally2Timing || !selectedRallyTimingStage) return;
+    const entry = entries.find((e) => e.id === entryId);
+    if (!entry) return;
+    const refs = listRally2ClassBestRefs(
+      entries,
+      selectedRallyTimingStage,
+      entryId,
+    );
+    const ownClass = (entry.class ?? "").trim();
+    const ownRef = findRally2ClassBestRef(refs, ownClass);
+    const selectedClass = ownRef
+      ? ownRef.className
+      : (refs[0]?.className ?? ownClass);
+    setRally2Modal({ entryId, selectedClass });
+  };
+  const onRally2ButtonClick = (entryId: string, currentlyRally2: boolean) => {
+    if (currentlyRally2) {
+      clearRally2ForEntry(entryId);
+      return;
+    }
+    openRally2Modal(entryId);
+  };
+  const applyRally2FromModal = () => {
+    if (!rally2Modal || !isRally2Timing || !selectedRallyTimingStage) return;
+    const refs = listRally2ClassBestRefs(
+      entries,
+      selectedRallyTimingStage,
+      rally2Modal.entryId,
+    );
+    const ref = findRally2ClassBestRef(refs, rally2Modal.selectedClass);
+    if (!ref) {
+      setFlash("No timed car in that class — pick another class.");
+      return;
+    }
+    const clocks = durationMsToNotionalClocks(ref.notionalMs, timingFractionDigits);
+    const stageId = selectedRallyTimingStage.id;
+    const targetId = rally2Modal.entryId;
+    applyTimingEntryUpdate((prev) =>
+      prev.map((row) => {
+        if (row.id !== targetId) return row;
+        const blob = parseRallyStageTimingBlob(row.trialStartTime ?? "");
+        const current = blob[stageId] ?? {};
+        blob[stageId] = {
+          startTime: clocks.startTime,
+          finishTime: clocks.finishTime,
+          penalty: current.penalty ?? "",
+          penaltyNote: current.penaltyNote ?? "",
+          rally2: true,
+          ...(current.passes ? { passes: current.passes } : {}),
+        };
+        return {
+          ...row,
+          trialStartTime: JSON.stringify(blob),
+          trialFinishTime: "",
+          run1StartTime: "",
+          run1FinishTime: "",
+          run2StartTime: "",
+          run2FinishTime: "",
+          run3StartTime: "",
+          run3FinishTime: "",
+        };
+      }),
+    );
+    setRally2Modal(null);
   };
   const parseTimeToMs = (value: string): number | null => {
     const raw = value.trim();
@@ -3059,6 +3143,68 @@ export function EventEditor({ event: initial }: Props) {
                 setMeta((m) => ({ ...m, location: e.target.value }))
               }
             />
+          </div>
+          <div className="sm:col-span-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+              Officials
+            </p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-[11px] text-zinc-500">
+                  Clerk of the Course
+                </label>
+                <input
+                  className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                  value={meta.clerkOfTheCourse}
+                  onChange={(e) =>
+                    setMeta((m) => ({
+                      ...m,
+                      clerkOfTheCourse: e.target.value,
+                    }))
+                  }
+                  placeholder="Name"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-500">
+                  President of the Stewards
+                </label>
+                <input
+                  className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                  value={meta.steward1}
+                  onChange={(e) =>
+                    setMeta((m) => ({ ...m, steward1: e.target.value }))
+                  }
+                  placeholder="Name"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-500">Steward</label>
+                <input
+                  className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                  value={meta.steward2}
+                  onChange={(e) =>
+                    setMeta((m) => ({ ...m, steward2: e.target.value }))
+                  }
+                  placeholder="Name"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-500">Steward</label>
+                <input
+                  className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                  value={meta.steward3}
+                  onChange={(e) =>
+                    setMeta((m) => ({ ...m, steward3: e.target.value }))
+                  }
+                  placeholder="Name"
+                />
+              </div>
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+              COC appears on stage / run / starting-order prints. Stewards appear
+              only on Official Final Results (President + two Stewards).
+            </p>
           </div>
           <div className="sm:col-span-2">
             <label className="text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -4958,13 +5104,13 @@ export function EventEditor({ event: initial }: Props) {
                       {isRally2Timing ? (
                         <button
                           type="button"
-                          onClick={() => setRally2ForEntry(row.id, !rally2)}
+                          onClick={() => onRally2ButtonClick(row.id, rally2)}
                           className={`rounded border px-3 py-2 text-sm font-medium ${
                             rally2
                               ? "border-amber-600 bg-amber-600 text-white dark:border-amber-500 dark:bg-amber-500"
                               : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                           }`}
-                          title="Mark crew as Rally2 (* on LEG1 stage results)"
+                          title="Assign Rally2 notional time (class best + 10 min)"
                         >
                           Rally2
                         </button>
@@ -5170,14 +5316,14 @@ export function EventEditor({ event: initial }: Props) {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setRally2ForEntry(row.id, !rally2)
+                                  onRally2ButtonClick(row.id, rally2)
                                 }
                                 className={`rounded border px-2 py-1 text-xs font-medium ${
                                   rally2
                                     ? "border-amber-600 bg-amber-600 text-white dark:border-amber-500 dark:bg-amber-500"
                                     : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                                 }`}
-                                title="Mark crew as Rally2 (* on LEG1 stage results)"
+                                title="Assign Rally2 notional time (class best + 10 min)"
                               >
                                 Rally2
                               </button>
@@ -5218,6 +5364,141 @@ export function EventEditor({ event: initial }: Props) {
               </tbody>
             </table>
           </div>
+          {meta.type === "rally" &&
+          rally2Modal &&
+          selectedRallyTimingStage &&
+          isRally2Timing
+            ? (() => {
+                const target = entries.find((e) => e.id === rally2Modal.entryId);
+                const refs = listRally2ClassBestRefs(
+                  entries,
+                  selectedRallyTimingStage,
+                  rally2Modal.entryId,
+                );
+                const classOptions = [
+                  ...new Set(
+                    [
+                      ...(target?.class ? [target.class.trim()] : []),
+                      ...refs.map((r) => r.className),
+                      ...entries
+                        .filter((e) => e.start !== false && e.id !== rally2Modal.entryId)
+                        .map((e) => (e.class ?? "").trim())
+                        .filter(Boolean),
+                    ].filter(Boolean),
+                  ),
+                ].sort((a, b) =>
+                  a.localeCompare(b, undefined, { sensitivity: "base" }),
+                );
+                const selectedRef: Rally2ClassBestRef | null =
+                  findRally2ClassBestRef(refs, rally2Modal.selectedClass);
+                return (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                    <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                      <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        Confirm Rally2 time
+                      </h3>
+                      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        Car #{target?.startNumber ?? "—"}
+                        {target?.driver ? ` · ${target.driver}` : ""} — class
+                        best + 10:00 for this stage.
+                      </p>
+                      <label className="mt-3 block text-xs font-medium uppercase tracking-wide text-zinc-500">
+                        Reference class
+                        <select
+                          className="mt-1 w-full rounded border border-zinc-200 px-2 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                          value={rally2Modal.selectedClass}
+                          onChange={(e) =>
+                            setRally2Modal((prev) =>
+                              prev
+                                ? { ...prev, selectedClass: e.target.value }
+                                : prev,
+                            )
+                          }
+                        >
+                          {classOptions.length === 0 ? (
+                            <option value="">No classes available</option>
+                          ) : (
+                            classOptions.map((cls) => {
+                              const hasRef = !!findRally2ClassBestRef(refs, cls);
+                              return (
+                                <option key={cls} value={cls}>
+                                  {cls}
+                                  {hasRef ? "" : " (no times)"}
+                                </option>
+                              );
+                            })
+                          )}
+                        </select>
+                      </label>
+                      {selectedRef ? (
+                        <dl className="mt-3 space-y-1.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950">
+                          <div className="flex justify-between gap-3">
+                            <dt className="text-zinc-500">Fastest in class</dt>
+                            <dd className="font-mono text-zinc-900 dark:text-zinc-100">
+                              #{selectedRef.startNumber}
+                              {selectedRef.driver
+                                ? ` ${selectedRef.driver}`
+                                : ""}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <dt className="text-zinc-500">Best time</dt>
+                            <dd className="font-mono text-zinc-900 dark:text-zinc-100">
+                              {formatDurationMs(
+                                selectedRef.durationMs,
+                                timingFractionDigits,
+                              )}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <dt className="text-zinc-500">Added</dt>
+                            <dd className="font-mono text-zinc-900 dark:text-zinc-100">
+                              {formatDurationMs(
+                                RALLY2_NOTIONAL_ADDITION_MS,
+                                timingFractionDigits,
+                              )}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-3 border-t border-zinc-200 pt-1.5 dark:border-zinc-700">
+                            <dt className="font-medium text-zinc-700 dark:text-zinc-200">
+                              Rally2 total
+                            </dt>
+                            <dd className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                              {formatDurationMs(
+                                selectedRef.notionalMs,
+                                timingFractionDigits,
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+                      ) : (
+                        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                          No finished times in this class. Select another class
+                          that has a timed car.
+                        </p>
+                      )}
+                      <div className="mt-4 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRally2Modal(null)}
+                          className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!selectedRef}
+                          onClick={applyRally2FromModal}
+                          className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+                        >
+                          Confirm
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            : null}
           {meta.type === "rally" && showAssignStartModal ? (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
               <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
@@ -5785,6 +6066,12 @@ export function EventEditor({ event: initial }: Props) {
                       logoUrl: meta.logoUrl ?? "",
                       entries: entries.filter((e) => e.start !== false),
                       stages: competitive,
+                      officials: {
+                        clerkOfTheCourse: meta.clerkOfTheCourse,
+                        steward1: meta.steward1,
+                        steward2: meta.steward2,
+                        steward3: meta.steward3,
+                      },
                     });
                   }}
                   className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800"
@@ -5815,6 +6102,12 @@ export function EventEditor({ event: initial }: Props) {
                     // Includes Start = No crews (listed as NON STARTER).
                     entries,
                     speedBestMode,
+                    officials: {
+                      clerkOfTheCourse: meta.clerkOfTheCourse,
+                      steward1: meta.steward1,
+                      steward2: meta.steward2,
+                      steward3: meta.steward3,
+                    },
                   });
                 }}
                 className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800"
@@ -5894,6 +6187,12 @@ export function EventEditor({ event: initial }: Props) {
                               sheetTitle: `Cyprus Rally Challenge — LEG ${legBlock.leg} Results`,
                               dualSeries: false,
                               eventPenaltyMode: "in-stages-only",
+                              officials: {
+                                clerkOfTheCourse: meta.clerkOfTheCourse,
+                                steward1: meta.steward1,
+                                steward2: meta.steward2,
+                                steward3: meta.steward3,
+                              },
                             });
                           }}
                           className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800"

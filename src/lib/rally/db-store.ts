@@ -12,6 +12,7 @@ import {
   buildRun3TimesMap,
   normalizeRun3TimesMap,
 } from "./results-timing";
+import { normalizeEventOfficials } from "./print-officials";
 import { parseStageKindMeta, serializeStageKindMeta } from "./stage-kind";
 import type { Entry, RallyEvent, RallySiteConfig, SiteSettings, Stage } from "./types";
 
@@ -241,6 +242,7 @@ function toEvent(row: {
             k !== "__speedRunImportStatusRun3" &&
             k !== "__finalResultsPublished" &&
             k !== "__speedBestMode" &&
+            k !== "__eventOfficials" &&
             k !== "__gpsAlgeAutoBib" &&
             k !== "__gpsServerUrl" &&
             k !== "__configUpdatedAt",
@@ -254,6 +256,7 @@ function toEvent(row: {
     finalResultsPublished: algeMap.__finalResultsPublished === true,
     speedBestMode:
       algeMap.__speedBestMode === "best-2-of-3" ? "best-2-of-3" : "fastest-run",
+    ...normalizeEventOfficials(algeMap.__eventOfficials),
     gpsAlgeAutoBib: algeMap.__gpsAlgeAutoBib === true,
     gpsServerUrl:
       typeof algeMap.__gpsServerUrl === "string"
@@ -476,6 +479,12 @@ export async function saveConfigToDb(config: RallySiteConfig): Promise<void> {
             __finalResultsPublished: e.finalResultsPublished === true,
             __speedBestMode:
               e.speedBestMode === "best-2-of-3" ? "best-2-of-3" : "fastest-run",
+            __eventOfficials: {
+              clerkOfTheCourse: (e.clerkOfTheCourse ?? "").trim(),
+              steward1: (e.steward1 ?? "").trim(),
+              steward2: (e.steward2 ?? "").trim(),
+              steward3: (e.steward3 ?? "").trim(),
+            },
             __gpsAlgeAutoBib: e.gpsAlgeAutoBib === true,
             __gpsServerUrl: (e.gpsServerUrl ?? "").trim().replace(/\/$/, ""),
             /** Bumps on every save so public poll `updatedAt` always moves with timing edits. */
@@ -519,6 +528,12 @@ export async function saveConfigToDb(config: RallySiteConfig): Promise<void> {
             __finalResultsPublished: e.finalResultsPublished === true,
             __speedBestMode:
               e.speedBestMode === "best-2-of-3" ? "best-2-of-3" : "fastest-run",
+            __eventOfficials: {
+              clerkOfTheCourse: (e.clerkOfTheCourse ?? "").trim(),
+              steward1: (e.steward1 ?? "").trim(),
+              steward2: (e.steward2 ?? "").trim(),
+              steward3: (e.steward3 ?? "").trim(),
+            },
             __gpsAlgeAutoBib: e.gpsAlgeAutoBib === true,
             __gpsServerUrl: (e.gpsServerUrl ?? "").trim().replace(/\/$/, ""),
             __configUpdatedAt: config.updatedAt,

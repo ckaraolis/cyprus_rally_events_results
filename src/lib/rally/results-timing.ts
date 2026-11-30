@@ -143,6 +143,95 @@ export function entryHasRally2OnStages(
   );
 }
 
+/** Fixed addition applied on top of the reference class-best stage time. */
+export const RALLY2_NOTIONAL_ADDITION_MS = 10 * 60 * 1000;
+
+export type Rally2ClassBestRef = {
+  className: string;
+  entryId: string;
+  startNumber: number;
+  driver: string;
+  durationMs: number;
+  notionalMs: number;
+};
+
+function normalizeEntryClass(value: string | undefined | null): string {
+  return (value ?? "").trim();
+}
+
+/**
+ * Encode a notional stage duration as start/finish clocks
+ * (`00:00:00` + duration) so existing duration math still works.
+ */
+export function durationMsToNotionalClocks(
+  durationMs: number,
+  fractionDigits: 2 | 3 = 2,
+): { startTime: string; finishTime: string } {
+  const msSafe = Math.max(0, Math.floor(durationMs));
+  const h = Math.floor(msSafe / 3_600_000);
+  const m = Math.floor((msSafe % 3_600_000) / 60_000);
+  const s = Math.floor((msSafe % 60_000) / 1000);
+  const frac =
+    fractionDigits === 3
+      ? Math.floor(msSafe % 1000)
+      : Math.floor((msSafe % 1000) / 10);
+  const fracStr = String(frac).padStart(fractionDigits, "0");
+  const zeroFrac = "0".repeat(fractionDigits);
+  // Cap at 23h for clock parser; Rally2 stage times stay well below this.
+  const hh = Math.min(23, h);
+  return {
+    startTime: `00:00:00.${zeroFrac}`,
+    finishTime: `${String(hh).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${fracStr}`,
+  };
+}
+
+/**
+ * Fastest clocked (non-Rally2) stage time per class on a stage,
+ * excluding the retiring car. Used for Rally2 notional times.
+ */
+export function listRally2ClassBestRefs(
+  entries: Entry[],
+  stage: Pick<Stage, "id" | "leg" | "kind" | "progressStatus">,
+  excludeEntryId: string,
+): Rally2ClassBestRef[] {
+  const bestByClass = new Map<string, Rally2ClassBestRef>();
+  for (const row of entries) {
+    if (row.id === excludeEntryId) continue;
+    if (row.start === false) continue;
+    const className = normalizeEntryClass(row.class);
+    if (!className) continue;
+    const cell = resolveRallyStageCell(row, stage);
+    if (cell.rally2) continue;
+    if (cell.outcome != null || cell.durationMs == null) continue;
+    const prev = bestByClass.get(className);
+    if (prev && prev.durationMs <= cell.durationMs) continue;
+    bestByClass.set(className, {
+      className,
+      entryId: row.id,
+      startNumber: row.startNumber,
+      driver: row.driver ?? "",
+      durationMs: cell.durationMs,
+      notionalMs: cell.durationMs + RALLY2_NOTIONAL_ADDITION_MS,
+    });
+  }
+  return [...bestByClass.values()].sort((a, b) =>
+    a.className.localeCompare(b.className, undefined, { sensitivity: "base" }),
+  );
+}
+
+export function findRally2ClassBestRef(
+  refs: Rally2ClassBestRef[],
+  className: string,
+): Rally2ClassBestRef | null {
+  const want = normalizeEntryClass(className);
+  if (!want) return null;
+  return (
+    refs.find(
+      (r) => r.className.localeCompare(want, undefined, { sensitivity: "base" }) === 0,
+    ) ?? null
+  );
+}
+
 export type ResolvedRallyStageCell = {
   outcome: "DNS" | "DNF" | "RET" | null;
   durationMs: number | null;
@@ -177,7 +266,7 @@ export function isStageSettledForLeg(
   return s === "completed" || s === "cancelled" || s === "stopped";
 }
 
-/** Stage cell from clocked times; Rally2 is a display flag only (no notional time). */
+/** Stage cell from clocked times; Rally2 flag marks notional / restart times. */
 export function resolveRallyStageCell(
   row: Entry,
   stage: Pick<Stage, "id" | "leg" | "kind" | "progressStatus">,

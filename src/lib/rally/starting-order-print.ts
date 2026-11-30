@@ -17,6 +17,11 @@ import {
 import { injectPrintSignatureFooter } from "./print-signature";
 import { promptPrintSignature } from "./print-signature-prompt";
 import {
+  buildClerkOfTheCourseFooterHtml,
+  eventClerkHaveAny,
+  printOfficialsFooterCss,
+} from "./print-officials";
+import {
   RALLY2_LEG2_START_FOOTNOTE,
   entryHasRally2OnStages,
   stageAllowsRally2,
@@ -181,6 +186,8 @@ export function buildStartingOrderPdfHtml(input: {
   sheetTitle?: string;
   /** All event stages — used on LEG 2 to mark LEG1 Rally2 restarts with *. */
   stages?: Stage[];
+  /** Clerk of the Course from event Details. */
+  clerkOfTheCourse?: string | null;
 }): string {
   const n = Math.max(input.rows.length, 1);
   const fontPt = Math.max(
@@ -281,6 +288,7 @@ export function buildStartingOrderPdfHtml(input: {
   h3 { margin: 1px 0 0; font-size: ${Math.max(7, subPt - 1)}pt; font-weight: 500; color: #444; text-transform: uppercase; letter-spacing: .04em; }
   .footnote { margin: 3mm 0 0; font-size: ${Math.max(6.5, fontPt - 1)}pt; line-height: 1.25; color: #222; }
   ${branded ? cyprusRallyPrintHeaderCss(logoH) : ""}
+  ${eventClerkHaveAny(input.clerkOfTheCourse) ? printOfficialsFooterCss() : ""}
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: ${fontPt}pt; }
   th, td { border: 1px solid #bdbdbd; padding: ${padY}mm ${padX}mm; vertical-align: middle; line-height: 1.2; word-wrap: break-word; }
   th { background: #f0f0f0; font-weight: 700; }
@@ -304,7 +312,9 @@ export function buildStartingOrderPdfHtml(input: {
         const cls = shouldCenter(colIdx) ? "c" : "l";
         return `<th class="${cls}">${escapeHtml(c)}</th>`;
       })
-      .join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${footnoteHtml}</div></body></html>`;
+      .join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${footnoteHtml}${buildClerkOfTheCourseFooterHtml(
+    input.clerkOfTheCourse ?? "",
+  )}</div></body></html>`;
 }
 
 export async function printStartingOrderPdf(input: {
@@ -316,6 +326,7 @@ export async function printStartingOrderPdf(input: {
   intervalMinutes: number;
   startTimeByEntryId?: Record<string, string>;
   stages?: Stage[];
+  clerkOfTheCourse?: string | null;
 }): Promise<boolean> {
   const defaultSubject = startingOrderPrintTitle(input.leg);
   return printHtmlDocument(

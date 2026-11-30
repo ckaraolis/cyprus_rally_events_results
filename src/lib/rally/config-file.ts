@@ -29,6 +29,7 @@ import {
   normalizeRallySeries,
 } from "./dual-series";
 import { normalizeSpeedBestMode } from "./results-timing";
+import { normalizeEventOfficials } from "./print-officials";
 
 const CONFIG_PATH = path.join(process.cwd(), "data", "rally-site.json");
 const DB_READS = process.env.RALLY_DB_READS === "1";
@@ -310,6 +311,10 @@ function normalizeEvent(raw: unknown): RallyEvent {
       speedBestMode: "fastest-run",
       gpsAlgeAutoBib: false,
       gpsServerUrl: "",
+      clerkOfTheCourse: "",
+      steward1: "",
+      steward2: "",
+      steward3: "",
       stages: [],
       entries: [],
     };
@@ -373,6 +378,15 @@ function normalizeEvent(raw: unknown): RallyEvent {
     gpsAlgeAutoBib: o.gpsAlgeAutoBib === true,
     gpsServerUrl:
       typeof o.gpsServerUrl === "string" ? o.gpsServerUrl.trim().replace(/\/$/, "") : "",
+    ...(() => {
+      const off = normalizeEventOfficials(o);
+      return {
+        clerkOfTheCourse: off.clerkOfTheCourse,
+        steward1: off.steward1,
+        steward2: off.steward2,
+        steward3: off.steward3,
+      };
+    })(),
     stages,
     entries,
   };

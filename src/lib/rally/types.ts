@@ -181,6 +181,14 @@ export interface RallyEvent {
    * Default `fastest-run` when unset.
    */
   speedBestMode?: SpeedBestMode;
+  /** Clerk of the Course — shown on non-final print sheets. */
+  clerkOfTheCourse?: string;
+  /** President of the Stewards — Official Final Results only. */
+  steward1?: string;
+  /** Steward — Official Final Results only. */
+  steward2?: string;
+  /** Steward — Official Final Results only. */
+  steward3?: string;
   stages: Stage[];
   entries: Entry[];
 }

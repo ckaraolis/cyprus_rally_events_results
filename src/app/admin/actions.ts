@@ -43,6 +43,10 @@ export async function createEvent(input: {
   location: string;
   status: EventStatus;
   logoUrl?: string;
+  clerkOfTheCourse?: string;
+  steward1?: string;
+  steward2?: string;
+  steward3?: string;
 }) {
   const config = await loadRallyConfig();
   const id = crypto.randomUUID();
@@ -105,6 +109,10 @@ export async function createEvent(input: {
     speedBestMode: "fastest-run",
     gpsAlgeAutoBib: false,
     gpsServerUrl: "",
+    clerkOfTheCourse: (input.clerkOfTheCourse ?? "").trim(),
+    steward1: (input.steward1 ?? "").trim(),
+    steward2: (input.steward2 ?? "").trim(),
+    steward3: (input.steward3 ?? "").trim(),
     stages: defaultStages,
     entries: [],
   };
@@ -140,6 +148,10 @@ export async function updateEventMeta(
     speedBestMode?: "fastest-run" | "best-2-of-3";
     gpsAlgeAutoBib?: boolean;
     gpsServerUrl?: string;
+    clerkOfTheCourse?: string;
+    steward1?: string;
+    steward2?: string;
+    steward3?: string;
   },
 ) {
   const config = await loadRallyConfig();
@@ -169,6 +181,10 @@ export async function updateEventMeta(
     input.speedBestMode === "best-2-of-3" ? "best-2-of-3" : "fastest-run";
   e.gpsAlgeAutoBib = input.gpsAlgeAutoBib === true;
   e.gpsServerUrl = (input.gpsServerUrl ?? "").trim().replace(/\/$/, "");
+  e.clerkOfTheCourse = (input.clerkOfTheCourse ?? "").trim();
+  e.steward1 = (input.steward1 ?? "").trim();
+  e.steward2 = (input.steward2 ?? "").trim();
+  e.steward3 = (input.steward3 ?? "").trim();
   await saveRallyConfig(config);
   revalidatePath("/admin/events");
   revalidatePath(`/admin/events/${eventId}`);
