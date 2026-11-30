@@ -7,10 +7,7 @@ import {
 } from "./print-branding";
 import { filterEntriesBySeries } from "./dual-series";
 import {
-  buildStewardsFooterHtml,
-  eventStewardsHaveAny,
   normalizeEventOfficials,
-  printOfficialsFooterCss,
   type EventOfficials,
 } from "./print-officials";
 import {
@@ -46,7 +43,6 @@ function buildOfficialFinalResultsPdfHtml(input: {
   stages: Stage[];
   sheetTitle: string;
   eventPenaltyMode?: "through-max" | "in-stages-only";
-  officials?: EventOfficials | null;
 }): string {
   const tableRows = buildOfficialFinalResultRows(
     input.entries,
@@ -115,7 +111,6 @@ function buildOfficialFinalResultsPdfHtml(input: {
   col.c-car { width: 12.5%; }
   col.c-class { width: 4.8%; }
   col.c-time, col.c-diff { width: 7.2%; }
-  ${eventStewardsHaveAny(input.officials) ? printOfficialsFooterCss() : ""}
   @media print { @page { size: A4 landscape; margin: 8mm; } html, body { margin: 0; } .page { width: auto; overflow: visible; } table { width: 100% !important; } }
   @media screen { body { padding: 12px; background: #e8e8e8; } .page { background: #fff; padding: 8mm; box-shadow: 0 1px 6px rgba(0,0,0,.2); } }
   </style></head><body><div class="page">${headerHtml}<table><colgroup>
@@ -125,9 +120,7 @@ function buildOfficialFinalResultsPdfHtml(input: {
     </colgroup><thead><tr>${FINAL_COLUMNS.map((c, colIdx) => {
       const cls = shouldCenter(colIdx) ? "c" : "l";
       return `<th class="${cls}">${escapeHtml(c)}</th>`;
-    }).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${
-      input.officials ? buildStewardsFooterHtml(input.officials) : ""
-    }</div></body></html>`;
+    }).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table></div></body></html>`;
 }
 
 /** Landscape Official Final Results sheet (admin + public print). */
@@ -147,7 +140,7 @@ export async function printOfficialFinalResultsPdf(input: {
    * `in-stages-only`: treat `stages` as a standalone rally (e.g. one CRC leg).
    */
   eventPenaltyMode?: "through-max" | "in-stages-only";
-  /** COC + three stewards from event Details. */
+  /** Three stewards from event Details (Official Final footer). */
   officials?: EventOfficials | null;
 }): Promise<boolean> {
   const defaultSubject =
@@ -166,7 +159,6 @@ export async function printOfficialFinalResultsPdf(input: {
         stages: input.stages,
         sheetTitle: subject,
         eventPenaltyMode: input.eventPenaltyMode,
-        officials,
       });
     },
     {
@@ -174,6 +166,12 @@ export async function printOfficialFinalResultsPdf(input: {
       defaultSubject,
       eventName: input.eventName,
       dualSeries: input.dualSeries,
+      signatureMode: "stewards",
+      stewards: {
+        steward1: officials.steward1,
+        steward2: officials.steward2,
+        steward3: officials.steward3,
+      },
     },
   );
 }

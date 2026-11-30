@@ -8,25 +8,42 @@ import {
 import {
   isValidPrintDate,
   isValidPrintTime,
-  loadSavedPrintSignatureName,
   normalizePrintDate,
   normalizePrintTime,
   nowPrintDateTime,
   PRINT_SIGNATURE_TITLE,
-  savePrintSignatureName,
 } from "@/lib/rally/print-signature";
 import {
   resolvePrintSignaturePrompt,
   subscribePrintSignaturePrompt,
+  type PrintSignaturePromptMode,
 } from "@/lib/rally/print-signature-prompt";
+
+type StewardPreview = {
+  steward1: string;
+  steward2: string;
+  steward3: string;
+};
+
+const STEWARD_ROLES = [
+  "President of the Stewards",
+  "Steward",
+  "Steward",
+] as const;
 
 export function PrintSignatureHost() {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [dualSeries, setDualSeries] = useState(false);
+  const [mode, setMode] = useState<PrintSignaturePromptMode>("clerk");
+  const [clerkName, setClerkName] = useState("");
+  const [stewards, setStewards] = useState<StewardPreview>({
+    steward1: "",
+    steward2: "",
+    steward3: "",
+  });
   const [series, setSeries] = useState<RallySeries>("merc");
   const [subject, setSubject] = useState("");
-  const [name, setName] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [error, setError] = useState("");
@@ -36,9 +53,15 @@ export function PrintSignatureHost() {
       if (nextOpen) {
         const now = nowPrintDateTime();
         setDualSeries(options.dualSeries === true);
+        setMode(options.mode === "stewards" ? "stewards" : "clerk");
+        setClerkName((options.clerkOfTheCourse ?? "").trim());
+        setStewards({
+          steward1: (options.stewards?.steward1 ?? "").trim(),
+          steward2: (options.stewards?.steward2 ?? "").trim(),
+          steward3: (options.stewards?.steward3 ?? "").trim(),
+        });
         setSeries("merc");
         setSubject((options.defaultSubject ?? "").trim());
-        setName(loadSavedPrintSignatureName());
         setDate(now.date);
         setTime(now.time);
         setError("");
@@ -63,6 +86,13 @@ export function PrintSignatureHost() {
 
   if (!open) return null;
 
+  const isStewards = mode === "stewards";
+  const stewardRows = [
+    { name: stewards.steward1, role: STEWARD_ROLES[0] },
+    { name: stewards.steward2, role: STEWARD_ROLES[1] },
+    { name: stewards.steward3, role: STEWARD_ROLES[2] },
+  ];
+
   function resolvedSubject(): string | null {
     const trimmed = subject.trim();
     if (!trimmed) {
@@ -75,9 +105,8 @@ export function PrintSignatureHost() {
   function confirmYes() {
     const subj = resolvedSubject();
     if (!subj) return;
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError("Enter the signature name.");
+    if (!isStewards && !clerkName.trim()) {
+      setError("Set Clerk of the Course in event Details first.");
       return;
     }
     if (!isValidPrintDate(date)) {
@@ -90,14 +119,13 @@ export function PrintSignatureHost() {
     }
     const normalizedDate = normalizePrintDate(date);
     const normalizedTime = normalizePrintTime(time);
-    savePrintSignatureName(trimmedName);
     resolvePrintSignaturePrompt({
       action: "sign",
       subject: subj,
       series: dualSeries ? series : null,
       signature: {
-        name: trimmedName,
-        title: PRINT_SIGNATURE_TITLE,
+        name: isStewards ? "" : clerkName.trim(),
+        title: isStewards ? "" : PRINT_SIGNATURE_TITLE,
         date: normalizedDate,
         time: normalizedTime,
       },
@@ -137,10 +165,22 @@ export function PrintSignatureHost() {
           Print options
         </h2>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Edit the subject shown at the top of the sheet
-          {dualSeries ? " and choose MERC or LOCAL" : ""}.{" "}
-          <strong>Yes</strong> also adds the signature; <strong>No</strong>{" "}
-          prints without a signature.
+          {isStewards ? (
+            <>
+              Edit the subject, date, and time
+              {dualSeries ? " and choose MERC or LOCAL" : ""}. Stewards come
+              from event Details. <strong>Yes</strong> adds stewards and
+              date/time; <strong>No</strong> prints without them.
+            </>
+          ) : (
+            <>
+              Edit the subject
+              {dualSeries ? ", choose MERC or LOCAL," : ""} and set date/time.
+              Clerk of the Course comes from event Details.{" "}
+              <strong>Yes</strong> adds the signature; <strong>No</strong>{" "}
+              prints without a signature.
+            </>
+          )}
         </p>
 
         {dualSeries ? (
@@ -179,47 +219,72 @@ export function PrintSignatureHost() {
           />
         </label>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="space-y-3">
-            <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              Signature
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Nayia Kontopoulou"
-                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 outline-none focus:border-red-600 focus:ring-1 focus:ring-red-600 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-50"
-              />
-            </label>
-            <p className="rounded-lg border border-dashed border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">
-              {PRINT_SIGNATURE_TITLE}
+        {isStewards ? (
+          <div className="mt-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              Stewards
+            </p>
+            <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
+              {stewardRows.map((row, i) => (
+                <div
+                  key={row.role + i}
+                  className="rounded-lg border border-dashed border-zinc-200 px-3 py-2 dark:border-zinc-700"
+                >
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                    {row.name || "—"}
+                  </p>
+                  <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    {row.role}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Edit names under Details if needed.
             </p>
           </div>
-
-          <div className="space-y-3">
-            <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              Date
-              <input
-                type="text"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                placeholder="DD/MM/YYYY"
-                inputMode="numeric"
-                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 outline-none focus:border-red-600 focus:ring-1 focus:ring-red-600 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-50"
-              />
-            </label>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              Time
-              <input
-                type="text"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                placeholder="HH:MM"
-                inputMode="numeric"
-                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 outline-none focus:border-red-600 focus:ring-1 focus:ring-red-600 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-50"
-              />
-            </label>
+        ) : (
+          <div className="mt-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              Signature
+            </p>
+            <div className="mt-1.5 rounded-lg border border-dashed border-zinc-200 px-3 py-2 dark:border-zinc-700">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                {clerkName || "—"}
+              </p>
+              <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                {PRINT_SIGNATURE_TITLE}
+              </p>
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Edit the name under Details if needed.
+            </p>
           </div>
+        )}
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Date
+            <input
+              type="text"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              placeholder="DD/MM/YYYY"
+              inputMode="numeric"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 outline-none focus:border-red-600 focus:ring-1 focus:ring-red-600 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-50"
+            />
+          </label>
+          <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Time
+            <input
+              type="text"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              placeholder="HH:MM"
+              inputMode="numeric"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 outline-none focus:border-red-600 focus:ring-1 focus:ring-red-600 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-50"
+            />
+          </label>
         </div>
 
         {error ? (

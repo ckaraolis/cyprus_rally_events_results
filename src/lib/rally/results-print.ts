@@ -48,12 +48,7 @@ import {
   worstLegRowOutcome,
 } from "./results-timing";
 import {
-  buildClerkOfTheCourseFooterHtml,
-  buildStewardsFooterHtml,
-  eventClerkHaveAny,
-  eventStewardsHaveAny,
   normalizeEventOfficials,
-  printOfficialsFooterCss,
   type EventOfficials,
 } from "./print-officials";
 import type { Entry, SpeedBestMode, Stage } from "./types";
@@ -77,13 +72,6 @@ export function buildLandscapeResultsPdfHtml(input: {
   logoUrl: string;
   /** Optional note below the table (e.g. Rally2 footnote). */
   footnote?: string | null;
-  /**
-   * Official Final: three stewards (President + 2 Stewards).
-   * Other sheets: pass clerkOfTheCourse instead.
-   */
-  officials?: EventOfficials | null;
-  /** Non-final sheets: Clerk of the Course name. */
-  clerkOfTheCourse?: string | null;
   /**
    * Rally SS / After SS layout:
    * narrow Pos/#, wider Driver/Co-driver, Car mid, Class small+center,
@@ -277,12 +265,6 @@ export function buildLandscapeResultsPdfHtml(input: {
   col.c-diff { width: ${timeWidthPct}; }
   col.c-eq { width: ${speedEqualWidthPct}; }
   .footnote { margin: 3mm 0 0; font-size: 8pt; font-weight: 500; color: #333; }
-  ${
-    eventStewardsHaveAny(input.officials) ||
-    eventClerkHaveAny(input.clerkOfTheCourse)
-      ? printOfficialsFooterCss()
-      : ""
-  }
   @media print { @page { size: A4 landscape; margin: 8mm; } html, body { margin: 0; } .page { width: auto; overflow: visible; } table { width: 100% !important; } }
   @media screen { body { padding: 12px; background: #e8e8e8; } .page { background: #fff; padding: 8mm; box-shadow: 0 1px 6px rgba(0,0,0,.2); } }
   </style></head><body><div class="page">${headerHtml}<table>${colgroup}<thead><tr>${input.columns
@@ -294,10 +276,6 @@ export function buildLandscapeResultsPdfHtml(input: {
       input.footnote?.trim()
         ? `<p class="footnote">${escapeHtml(input.footnote.trim())}</p>`
         : ""
-    }${
-      input.officials
-        ? buildStewardsFooterHtml(input.officials)
-        : buildClerkOfTheCourseFooterHtml(input.clerkOfTheCourse ?? "")
     }</div></body></html>`;
 }
 
@@ -744,10 +722,13 @@ export async function printRallyStageResultsPdf(
             logoUrl,
             rallyClassificationLayout: true,
             centerFromCol: 5,
-            clerkOfTheCourse: input.clerkOfTheCourse,
           });
         },
-        { ...printOpts, defaultSubject },
+        {
+          ...printOpts,
+          defaultSubject,
+          clerkOfTheCourse: input.clerkOfTheCourse,
+        },
       );
     }
   }
@@ -803,10 +784,13 @@ export async function printRallyStageResultsPdf(
         shakedownLayout: shakedown,
         shakedownPassCount: shakedown ? shakedownPasses : undefined,
         centerFromCol: 5,
-        clerkOfTheCourse: input.clerkOfTheCourse,
       });
     },
-    { ...printOpts, defaultSubject },
+    {
+      ...printOpts,
+      defaultSubject,
+      clerkOfTheCourse: input.clerkOfTheCourse,
+    },
   );
 }
 
@@ -838,13 +822,13 @@ export async function printRallyLegResultsPdf(
         rallyLegLayout: true,
         legStageCount: input.stagesInLeg.length,
         centerFromCol: 5,
-        clerkOfTheCourse: input.clerkOfTheCourse,
       });
     },
     {
       landscape: true,
       defaultSubject,
       eventName: input.eventName,
+      clerkOfTheCourse: input.clerkOfTheCourse,
     },
   );
 }
@@ -885,10 +869,9 @@ export async function printSpeedRunResultsPdf(
           logoUrl,
           speedClassificationLayout: true,
           centerFromCol: 4,
-          clerkOfTheCourse: input.clerkOfTheCourse,
         });
       },
-      printOpts,
+      { ...printOpts, clerkOfTheCourse: input.clerkOfTheCourse },
     );
   }
   const runId = input.runId;
@@ -917,10 +900,9 @@ export async function printSpeedRunResultsPdf(
         columns: ["Pos", "#", "Driver", "Time", "Diff"],
         tableRows,
         logoUrl,
-        clerkOfTheCourse: input.clerkOfTheCourse,
       });
     },
-    printOpts,
+    { ...printOpts, clerkOfTheCourse: input.clerkOfTheCourse },
   );
 }
 
@@ -954,13 +936,18 @@ export async function printSpeedFinalResultsPdf(
         logoUrl: normalizePrintLogoUrl(input.logoUrl),
         speedClassificationLayout: true,
         centerFromCol: 4,
-        officials,
       });
     },
     {
       landscape: true,
       defaultSubject,
       eventName: input.eventName,
+      signatureMode: "stewards",
+      stewards: {
+        steward1: officials.steward1,
+        steward2: officials.steward2,
+        steward3: officials.steward3,
+      },
     },
   );
 }

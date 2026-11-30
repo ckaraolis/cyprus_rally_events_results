@@ -1,4 +1,5 @@
 import type { RallySeries } from "./dual-series";
+import type { EventOfficials } from "./print-officials";
 import type { PrintSignature } from "./print-signature";
 
 export type PrintSignaturePromptResult =
@@ -11,11 +12,22 @@ export type PrintSignaturePromptResult =
   | { action: "skip"; subject: string; series: RallySeries | null }
   | { action: "cancel" };
 
+export type PrintSignaturePromptMode = "clerk" | "stewards";
+
 export type PrintSignaturePromptOptions = {
   /** Prefilled sheet title shown at the top of the PDF (editable). */
   defaultSubject?: string;
   /** When true, dialog asks MERC vs LOCAL before printing. */
   dualSeries?: boolean;
+  /**
+   * `clerk` (default): show COC from event Details (read-only); edit subject/date/time.
+   * `stewards`: Official Final — show event stewards (read-only); edit subject/date/time only.
+   */
+  mode?: PrintSignaturePromptMode;
+  /** Clerk of the Course from event Details (used when mode is `clerk`). */
+  clerkOfTheCourse?: string;
+  /** Stewards from event Details (used when mode is `stewards`). */
+  stewards?: Pick<EventOfficials, "steward1" | "steward2" | "steward3">;
 };
 
 type PromptListener = (open: boolean, options: PrintSignaturePromptOptions) => void;

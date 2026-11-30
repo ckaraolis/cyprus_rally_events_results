@@ -113,13 +113,28 @@ export function buildPrintSignatureFooterHtml(sig: PrintSignature): string {
 </div>`;
 }
 
-/** Inject signature CSS + footer into a full print HTML document. */
-export function injectPrintSignatureFooter(
+export function printDateTimeFooterCss(): string {
+  return `
+  .sig-datetime { display: flex; justify-content: flex-end; margin: 5mm 4% 0; font-size: 10pt; font-weight: 700; line-height: 1.35; color: #111; text-align: right; white-space: nowrap; }
+  .sig-datetime .sig-date, .sig-datetime .sig-time { margin: 0; }
+  `;
+}
+
+/** Official Final: DATE/TIME only (stewards are a separate footer). */
+export function buildPrintDateTimeFooterHtml(date: string, time: string): string {
+  return `<div class="sig-datetime">
+  <div>
+    <p class="sig-date">DATE: ${escapeHtml(date)}</p>
+    <p class="sig-time">TIME: ${escapeHtml(time)}</p>
+  </div>
+</div>`;
+}
+
+function injectFooterIntoPrintHtml(
   html: string,
-  sig: PrintSignature,
+  css: string,
+  footer: string,
 ): string {
-  const css = printSignatureFooterCss();
-  const footer = buildPrintSignatureFooterHtml(sig);
   let out = html;
   if (out.includes("</style>")) {
     out = out.replace("</style>", `${css}</style>`);
@@ -134,4 +149,29 @@ export function injectPrintSignatureFooter(
     out += footer;
   }
   return out;
+}
+
+/** Inject signature CSS + footer into a full print HTML document. */
+export function injectPrintSignatureFooter(
+  html: string,
+  sig: PrintSignature,
+): string {
+  return injectFooterIntoPrintHtml(
+    html,
+    printSignatureFooterCss(),
+    buildPrintSignatureFooterHtml(sig),
+  );
+}
+
+/** Inject DATE/TIME only (Official Final with stewards). */
+export function injectPrintDateTimeFooter(
+  html: string,
+  date: string,
+  time: string,
+): string {
+  return injectFooterIntoPrintHtml(
+    html,
+    printDateTimeFooterCss(),
+    buildPrintDateTimeFooterHtml(date, time),
+  );
 }

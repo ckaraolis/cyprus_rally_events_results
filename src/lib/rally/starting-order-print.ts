@@ -14,12 +14,17 @@ import {
   usesDualSeriesEvent,
   type RallySeries,
 } from "./dual-series";
-import { injectPrintSignatureFooter } from "./print-signature";
-import { promptPrintSignature } from "./print-signature-prompt";
 import {
-  buildClerkOfTheCourseFooterHtml,
-  eventClerkHaveAny,
-  printOfficialsFooterCss,
+  injectPrintDateTimeFooter,
+  injectPrintSignatureFooter,
+} from "./print-signature";
+import {
+  promptPrintSignature,
+  type PrintSignaturePromptMode,
+} from "./print-signature-prompt";
+import {
+  injectStewardsFooter,
+  type EventOfficials,
 } from "./print-officials";
 import {
   RALLY2_LEG2_START_FOOTNOTE,
@@ -124,12 +129,23 @@ export type PrintHtmlDocumentOptions = {
   dualSeries?: boolean;
   /** Used to auto-detect dual-series when `dualSeries` is omitted. */
   eventName?: string;
+  /**
+   * Official Final: show stewards (read-only); Yes adds DATE/TIME only.
+   * Other sheets: show COC from event (read-only); Yes adds COC + DATE/TIME.
+   * No → no officials / date-time footer.
+   */
+  signatureMode?: PrintSignaturePromptMode;
+  /** Clerk of the Course from event Details (clerk mode). */
+  clerkOfTheCourse?: string | null;
+  /** Stewards from event Details (stewards mode). */
+  stewards?: Pick<EventOfficials, "steward1" | "steward2" | "steward3">;
 };
 
 /**
  * Opens print options (subject, optional series, optional signature), then prints.
  * `buildHtml` runs after the dialog so subject / series filter apply to the sheet.
- * Yes → signature footer; No → no signature; Esc/outside → cancel.
+ * Yes → signature footer from event officials + date/time; No → no signature;
+ * Esc/outside → cancel.
  */
 export async function printHtmlDocument(
   buildHtml: (ctx: PrintHtmlBuildContext) => string,
@@ -144,7 +160,15 @@ export async function printHtmlDocument(
     (options.dualSeries !== false &&
       !!options.eventName &&
       usesDualSeriesEvent(options.eventName));
-  const result = await promptPrintSignature({ defaultSubject, dualSeries });
+  const signatureMode = options.signatureMode ?? "clerk";
+  const clerkName = (options.clerkOfTheCourse ?? "").trim();
+  const result = await promptPrintSignature({
+    defaultSubject,
+    dualSeries,
+    mode: signatureMode,
+    clerkOfTheCourse: clerkName,
+    stewards: options.stewards,
+  });
   if (result.action === "cancel") return false;
   const subject = result.subject.trim() || defaultSubject;
   let html = buildHtml({
@@ -152,7 +176,29 @@ export async function printHtmlDocument(
     series: dualSeries ? result.series : null,
   });
   if (result.action === "sign") {
-    html = injectPrintSignatureFooter(html, result.signature);
+    if (signatureMode === "stewards") {
+      if (options.stewards) {
+        html = injectStewardsFooter(html, {
+          clerkOfTheCourse: "",
+          steward1: options.stewards.steward1 ?? "",
+          steward2: options.stewards.steward2 ?? "",
+          steward3: options.stewards.steward3 ?? "",
+        });
+      }
+      html = injectPrintDateTimeFooter(
+        html,
+        result.signature.date,
+        result.signature.time,
+      );
+    } else {
+      // Prefer event COC; dialog signature name is the same value when set.
+      const name = clerkName || result.signature.name.trim();
+      html = injectPrintSignatureFooter(html, {
+        ...result.signature,
+        name,
+        title: result.signature.title || "Clerk of the Course",
+      });
+    }
   }
   writeAndPrintHtml(html, { landscape: options.landscape });
   return true;
@@ -186,8 +232,6 @@ export function buildStartingOrderPdfHtml(input: {
   sheetTitle?: string;
   /** All event stages — used on LEG 2 to mark LEG1 Rally2 restarts with *. */
   stages?: Stage[];
-  /** Clerk of the Course from event Details. */
-  clerkOfTheCourse?: string | null;
 }): string {
   const n = Math.max(input.rows.length, 1);
   const fontPt = Math.max(
@@ -288,7 +332,6 @@ export function buildStartingOrderPdfHtml(input: {
   h3 { margin: 1px 0 0; font-size: ${Math.max(7, subPt - 1)}pt; font-weight: 500; color: #444; text-transform: uppercase; letter-spacing: .04em; }
   .footnote { margin: 3mm 0 0; font-size: ${Math.max(6.5, fontPt - 1)}pt; line-height: 1.25; color: #222; }
   ${branded ? cyprusRallyPrintHeaderCss(logoH) : ""}
-  ${eventClerkHaveAny(input.clerkOfTheCourse) ? printOfficialsFooterCss() : ""}
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: ${fontPt}pt; }
   th, td { border: 1px solid #bdbdbd; padding: ${padY}mm ${padX}mm; vertical-align: middle; line-height: 1.2; word-wrap: break-word; }
   th { background: #f0f0f0; font-weight: 700; }
@@ -312,9 +355,7 @@ export function buildStartingOrderPdfHtml(input: {
         const cls = shouldCenter(colIdx) ? "c" : "l";
         return `<th class="${cls}">${escapeHtml(c)}</th>`;
       })
-      .join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${footnoteHtml}${buildClerkOfTheCourseFooterHtml(
-    input.clerkOfTheCourse ?? "",
-  )}</div></body></html>`;
+      .join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${footnoteHtml}</div></body></html>`;
 }
 
 export async function printStartingOrderPdf(input: {
@@ -336,8 +377,14 @@ export async function printStartingOrderPdf(input: {
           ? filterEntriesBySeries(input.rows, series)
           : input.rows;
       return buildStartingOrderPdfHtml({
-        ...input,
+        eventName: input.eventName,
+        leg: input.leg,
+        logoUrl: input.logoUrl,
         rows,
+        firstCarStartTime: input.firstCarStartTime,
+        intervalMinutes: input.intervalMinutes,
+        startTimeByEntryId: input.startTimeByEntryId,
+        stages: input.stages,
         sheetTitle: subject,
       });
     },
@@ -345,6 +392,7 @@ export async function printStartingOrderPdf(input: {
       landscape: true,
       defaultSubject,
       eventName: input.eventName,
+      clerkOfTheCourse: input.clerkOfTheCourse,
     },
   );
 }
