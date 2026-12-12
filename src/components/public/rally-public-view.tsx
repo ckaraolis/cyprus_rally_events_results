@@ -1911,14 +1911,14 @@ function LegResultsTable({
               {cells.map((c, idx) => (
                 <td
                   key={stagesInLeg[idx]!.id}
-                  className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs"
+                  className="align-middle whitespace-nowrap !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs"
                 >
                   {c.outcome != null
                     ? c.outcome
                     : formatDurationMs(c.durationMs)}
                 </td>
               ))}
-              <td className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs">
+              <td className="align-middle whitespace-nowrap !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs">
                 {totalsReady && rowOutcome != null
                   ? rowOutcome
                   : formatDurationMs(ssTimesMs)}
@@ -1932,12 +1932,12 @@ function LegResultsTable({
               >
                 {penaltyMs > 0 ? formatDurationMs(penaltyMs) : "—"}
               </td>
-              <td className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs">
+              <td className="align-middle whitespace-nowrap !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs">
                 {totalsReady && rowOutcome != null
                   ? rowOutcome
                   : formatDurationMs(totalMs)}
               </td>
-              <td className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-heading)] sm:text-xs">
+              <td className="align-middle whitespace-nowrap !text-center font-mono text-[11px] text-[var(--ewrc-heading)] sm:text-xs">
                 {sortTier !== 0 ||
                 leaderTotal == null ||
                 totalMs == null ||

@@ -147,11 +147,24 @@ export function buildLandscapeResultsPdfHtml(input: {
   /** LEG sheets: Penalty sits just before Total and Diff. */
   const penaltyColIdx =
     legLayout && input.columns.length >= 3 ? input.columns.length - 3 : -1;
+  /** LEG: Class (5) then SS1..SSn + SS Times + Pen + Total + Diff — all time-like. */
+  const legTimeFromCol =
+    legLayout && centerFrom != null ? Math.max(centerFrom, 5) : -1;
+  /** Stage classification: SS Time / Penalty / Total / Diff. */
+  const rallyTimeFromCol = rallyLayout ? 6 : -1;
+
+  const isTimeLikeCol = (colIdx: number) => {
+    if (colIdx === penaltyColIdx) return true;
+    if (legTimeFromCol >= 0 && colIdx >= legTimeFromCol) return true;
+    if (rallyTimeFromCol >= 0 && colIdx >= rallyTimeFromCol) return true;
+    return false;
+  };
 
   const cellClassAttr = (colIdx: number) => {
     const classes = [
       shouldCenter(colIdx) ? "c" : "",
       colIdx === penaltyColIdx ? "pen" : "",
+      isTimeLikeCol(colIdx) ? "t" : "",
     ].filter(Boolean);
     return classes.length ? ` class="${classes.join(" ")}"` : "";
   };
@@ -220,15 +233,15 @@ export function buildLandscapeResultsPdfHtml(input: {
       .join("")}</colgroup>`;
   }
 
-  // LEG with many SS columns must leave room for Diff (was getting clipped off-page).
+  // SS cols must fit m:ss.cc on one line; take width from names/car/penalty.
   const legSsWidthPct =
-    legStageCount >= 6 ? 3.6 : legStageCount >= 4 ? 4.2 : 5.0;
-  const legDriverWidthPct = legStageCount >= 6 ? 11.0 : legStageCount >= 4 ? 12.0 : 13.2;
-  const legCarWidthPct = legStageCount >= 6 ? 9.0 : 11;
-  const legTimeWidthPct = legStageCount >= 6 ? 5.6 : legStageCount >= 4 ? 6.0 : 6.4;
-  // Penalty is usually mm:ss — keep it narrow so SS / Total / Diff fit on the page.
+    legStageCount >= 6 ? 4.4 : legStageCount >= 4 ? 5.2 : 6.0;
+  const legDriverWidthPct = legStageCount >= 6 ? 10.0 : legStageCount >= 4 ? 11.0 : 12.2;
+  const legCarWidthPct = legStageCount >= 6 ? 8.0 : 9.5;
+  const legTimeWidthPct = legStageCount >= 6 ? 6.2 : legStageCount >= 4 ? 6.8 : 7.2;
+  // Penalty is usually "—" or mm:ss — keep it narrow.
   const legPenaltyWidthPct =
-    legStageCount >= 6 ? 4.8 : legStageCount >= 4 ? 5.0 : 5.4;
+    legStageCount >= 6 ? 3.2 : legStageCount >= 4 ? 3.6 : 4.0;
   const driverWidthPct = shakedownLayout
     ? "16%"
     : legLayout
@@ -273,7 +286,7 @@ export function buildLandscapeResultsPdfHtml(input: {
   h3 { margin: 1px 0 0; font-size: ${Math.max(7, subPt - 1)}pt; font-weight: 500; color: #444; text-transform: uppercase; letter-spacing: .04em; }
   ${branded ? cyprusRallyPrintHeaderCss(logoH) : ""}
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: ${fontPt}pt; }
-  th, td { border: 1px solid #bdbdbd; padding: ${padY}mm ${legLayout && legStageCount >= 6 ? Math.min(padX, 0.7) : padX}mm; vertical-align: middle; line-height: 1.2; word-wrap: break-word; overflow: hidden; }
+  th, td { border: 1px solid #bdbdbd; padding: ${padY}mm ${legLayout && legStageCount >= 4 ? Math.min(padX, 0.7) : padX}mm; vertical-align: middle; line-height: 1.2; word-wrap: break-word; overflow: hidden; }
   th { background: #f0f0f0; font-weight: 700; }
   th.c, td.c { text-align: center; }
   th.l, td.l { text-align: left; }
@@ -287,7 +300,8 @@ export function buildLandscapeResultsPdfHtml(input: {
   col.c-pass { width: ${passWidthPct}; }
   col.c-time { width: ${timeWidthPct}; }
   col.c-penalty { width: ${penaltyWidthPct}; }
-  th.pen, td.pen { padding-left: 0.3mm; padding-right: 0.3mm; white-space: nowrap; overflow: visible; word-wrap: normal; }
+  th.t, td.t { white-space: nowrap; word-wrap: normal; overflow: visible; }
+  th.pen, td.pen { padding-left: 0.25mm; padding-right: 0.25mm; }
   col.c-diff { width: ${timeWidthPct}; }
   col.c-eq { width: ${speedEqualWidthPct}; }
   .footnote { margin: 3mm 0 0; font-size: 8pt; font-weight: 500; color: #333; }
@@ -298,6 +312,7 @@ export function buildLandscapeResultsPdfHtml(input: {
       const cls = [
         shouldCenter(colIdx) ? "c" : "l",
         colIdx === penaltyColIdx ? "pen" : "",
+        isTimeLikeCol(colIdx) ? "t" : "",
       ]
         .filter(Boolean)
         .join(" ");
