@@ -1,5 +1,9 @@
 import { formatNameWithNationality } from "@/lib/flags";
-import { filterEntriesBySeries, type RallySeries } from "./dual-series";
+import {
+  filterEntriesBySeries,
+  filterEntriesForLegVisibility,
+  type RallySeries,
+} from "./dual-series";
 import {
   buildCyprusRallyPrintHeaderHtml,
   cyprusRallyPrintHeaderCss,
@@ -668,8 +672,17 @@ function buildSpeedBestTableRows(
  * Rally stage sheet: this SS only (`ss`) or cumulative After SSx (`overall`).
  * Shakedown / Qualify always print the stage sheet.
  */
-function entriesForPrint(entries: Entry[], series: RallySeries | null): Entry[] {
-  return series != null ? filterEntriesBySeries(entries, series) : [...entries];
+function entriesForPrint(
+  entries: Entry[],
+  series: RallySeries | null,
+  options?: { resultLeg?: number },
+): Entry[] {
+  const bySeries =
+    series != null ? filterEntriesBySeries(entries, series) : [...entries];
+  if (options?.resultLeg != null) {
+    return filterEntriesForLegVisibility(bySeries, options.resultLeg);
+  }
+  return bySeries;
 }
 
 /**
@@ -699,7 +712,9 @@ export async function printRallyStageResultsPdf(
       return printHtmlDocument(
         ({ subject, series }) => {
           const tableRows = buildRallyOverallPdfRows(
-            entriesForPrint(input.entries, series),
+            entriesForPrint(input.entries, series, {
+              resultLeg: stageLegNumber(stage),
+            }),
             cumulative,
           );
           return buildLandscapeResultsPdfHtml({
@@ -746,7 +761,9 @@ export async function printRallyStageResultsPdf(
   return printHtmlDocument(
     ({ subject, series }) => {
       const { rows: tableRows, footnote } = buildRallyStagePdfRows(
-        entriesForPrint(input.entries, series),
+        entriesForPrint(input.entries, series, {
+          resultLeg: isCompetitiveStage(stage) ? stageLegNumber(stage) : undefined,
+        }),
         stage,
       );
       return buildLandscapeResultsPdfHtml({
@@ -806,7 +823,7 @@ export async function printRallyLegResultsPdf(
   return printHtmlDocument(
     ({ subject, series }) => {
       const { columns, tableRows, footnote } = buildRallyLegPdfSheet(
-        entriesForPrint(input.entries, series),
+        entriesForPrint(input.entries, series, { resultLeg: input.leg }),
         input.stagesInLeg,
         input.allStages,
         input.leg,

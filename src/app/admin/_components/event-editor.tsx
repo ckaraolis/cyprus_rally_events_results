@@ -37,9 +37,12 @@ import {
 } from "@/lib/rally/results-print";
 import {
   entryCyNational,
+  entryMixNovice,
   entrySeries,
   filterEntriesCyNational,
+  filterEntriesForLegVisibility,
   normalizeCyNational,
+  normalizeMixNovice,
   normalizeRallySeries,
   usesDualSeriesEvent,
 } from "@/lib/rally/dual-series";
@@ -493,6 +496,7 @@ export function EventEditor({ event: initial }: Props) {
       coDriverCountryCode: e.coDriverCountryCode ?? "",
       series: normalizeRallySeries(e.series),
       cyNational: normalizeCyNational(e.cyNational),
+      mixNovice: normalizeMixNovice(e.mixNovice),
     })),
   );
   const dualSeriesEvent = usesDualSeriesEvent(meta.name);
@@ -543,7 +547,7 @@ export function EventEditor({ event: initial }: Props) {
           .map((st) => stageControlLabel(st, stages).replace(/\s+/g, ""))
           .join("–"),
         rows: buildOfficialFinalResultRows(
-          cyprusEntries,
+          filterEntriesForLegVisibility(cyprusEntries, leg),
           stagesInLeg,
           "in-stages-only",
         ),
@@ -1838,6 +1842,7 @@ export function EventEditor({ event: initial }: Props) {
         coDriverCountryCode: "",
         series: "merc",
         cyNational: false,
+        mixNovice: false,
       },
     ]);
   }
@@ -2010,6 +2015,9 @@ export function EventEditor({ event: initial }: Props) {
               "Cyprus National",
               "Cyprus Championship",
             ]),
+          ),
+          mixNovice: normalizeMixNovice(
+            readCell(row, ["Mix/Novice", "Mix Novice", "Mix", "Novice"]),
           ),
         };
       });
@@ -2634,6 +2642,13 @@ export function EventEditor({ event: initial }: Props) {
       return;
     }
     openRally2Modal(entryId);
+  };
+  const setMixNoviceForEntry = (entryId: string, next: boolean) => {
+    applyTimingEntryUpdate((prev) =>
+      prev.map((row) =>
+        row.id === entryId ? { ...row, mixNovice: next } : row,
+      ),
+    );
   };
   const applyRally2FromModal = () => {
     if (!rally2Modal || !isRally2Timing || !selectedRallyTimingStage) return;
@@ -5132,6 +5147,25 @@ export function EventEditor({ event: initial }: Props) {
                           Rally2
                         </button>
                       ) : null}
+                      {meta.type === "rally" && !isShakedownTiming ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMixNoviceForEntry(
+                              row.id,
+                              !entryMixNovice(row),
+                            )
+                          }
+                          className={`rounded border px-3 py-2 text-sm font-medium ${
+                            entryMixNovice(row)
+                              ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500"
+                              : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                          }`}
+                          title="Mix/Novice: hide from LEG 1 results; show on LEG 2+"
+                        >
+                          Mix/Novice
+                        </button>
+                      ) : null}
                     </div>
                     {meta.type === "rally" && !isShakedownTiming ? (
                       <div className="mt-2 grid grid-cols-1 gap-2">
@@ -5343,6 +5377,25 @@ export function EventEditor({ event: initial }: Props) {
                                 title="Assign Rally2 notional time (class best + 10 min)"
                               >
                                 Rally2
+                              </button>
+                            ) : null}
+                            {meta.type === "rally" && !isShakedownTiming ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMixNoviceForEntry(
+                                    row.id,
+                                    !entryMixNovice(row),
+                                  )
+                                }
+                                className={`rounded border px-2 py-1 text-xs font-medium ${
+                                  entryMixNovice(row)
+                                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                }`}
+                                title="Mix/Novice: hide from LEG 1 results; show on LEG 2+"
+                              >
+                                Mix/Novice
                               </button>
                             ) : null}
                           </div>
@@ -6181,8 +6234,11 @@ export function EventEditor({ event: initial }: Props) {
                         <button
                           type="button"
                           onClick={() => {
-                            const cyprusEntries = filterEntriesCyNational(
-                              entries.filter((e) => e.start !== false),
+                            const cyprusEntries = filterEntriesForLegVisibility(
+                              filterEntriesCyNational(
+                                entries.filter((e) => e.start !== false),
+                              ),
+                              legBlock.leg,
                             );
                             if (stagesInLeg.length === 0) {
                               setFlash(
@@ -6221,8 +6277,11 @@ export function EventEditor({ event: initial }: Props) {
                           onClick={() => {
                             void exportRallyFinalExcel(
                               `${meta.name || "Event"}-Cyprus-Rally-Challenge-LEG${legBlock.leg}`,
-                              filterEntriesCyNational(
-                                entries.filter((e) => e.start !== false),
+                              filterEntriesForLegVisibility(
+                                filterEntriesCyNational(
+                                  entries.filter((e) => e.start !== false),
+                                ),
+                                legBlock.leg,
                               ),
                               stagesInLeg,
                               {

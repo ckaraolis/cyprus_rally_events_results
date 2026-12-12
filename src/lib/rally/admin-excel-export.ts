@@ -1,8 +1,10 @@
 import type { Entry, Stage } from "@/lib/rally/types";
 import { formatNameWithNationality } from "@/lib/flags";
 import { downloadExcelTable } from "@/lib/rally/download-excel";
+import { filterEntriesForLegVisibility } from "@/lib/rally/dual-series";
 import { resolveStartingOrderTime, startingOrderScopeLabel } from "@/lib/rally/leg-starting-order";
 import {
+  isCompetitiveStage,
   isPreEventStage,
   stageControlLabel,
   stageLegNumber,
@@ -168,12 +170,19 @@ function started(entries: Entry[]): Entry[] {
   return entries.filter((e) => e.start !== false);
 }
 
+function startedForStageSheet(entries: Entry[], stage: Stage): Entry[] {
+  const base = started(entries);
+  if (!isCompetitiveStage(stage)) return base;
+  return filterEntriesForLegVisibility(base, stageLegNumber(stage));
+}
+
 export async function exportRallyStageExcel(
   eventName: string,
   entries: Entry[],
   stage: Stage,
   allStages: Stage[] = [stage],
 ): Promise<void> {
+  entries = startedForStageSheet(entries, stage);
   const timeDigits: 2 | 3 = isPreEventStage(stage) ? 3 : 2;
   const chip = stageControlLabel(stage, allStages).replace(/\s+/g, "");
   const fileTag = isPreEventStage(stage)
@@ -184,7 +193,7 @@ export async function exportRallyStageExcel(
 
   if (isShakedownStage(stage)) {
     const passCount = getShakedownPassCount(stage);
-    const ranked = started(entries)
+    const ranked = entries
       .map((row) => {
         const blob = parseBlob(row.trialStartTime ?? "");
         const passes = getShakedownPasses(blob[stage.id], passCount);
@@ -260,7 +269,7 @@ export async function exportRallyStageExcel(
     return;
   }
   // SS stage export: timed crews only. DNF/DNS/RET appear on After-SS overall.
-  const ranked = started(entries)
+  const ranked = entries
     .map((row) => {
       const v = stageValues(row, stage.id);
       const cell = resolveRallyStageCell(row, stage);
@@ -345,7 +354,11 @@ export async function exportRallyAfterSsExcel(
   entries: Entry[],
   stages: Stage[],
 ): Promise<void> {
-  const ranked = buildRallyOverallRanking(started(entries), stages);
+  const lastStage = stages[stages.length - 1];
+  const visible = lastStage
+    ? startedForStageSheet(entries, lastStage)
+    : started(entries);
+  const ranked = buildRallyOverallRanking(visible, stages);
   const leader = ranked.find((x) => x.tier === 0)?.totalMs ?? null;
   const last = stages[stages.length - 1];
   const lastLabel = last
@@ -413,7 +426,8 @@ export async function exportRallyLegExcel(
     .every((st) => isStageSettledForLeg(st));
   const totalsReady = resultLeg === 1 || laterLegStagesSettled;
   const legOrders = new Set(stagesInLeg.map((s) => s.order));
-  const ranked = started(entries).map((row) => {
+  const ranked = filterEntriesForLegVisibility(started(entries), resultLeg).map(
+    (row) => {
     let jumpMs = 0;
     const stageTexts: string[] = [];
     const ssDurations: Array<number | null> = [];

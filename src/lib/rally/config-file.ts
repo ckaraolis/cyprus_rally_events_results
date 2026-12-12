@@ -26,6 +26,7 @@ import { normalizeStageKind } from "./stage-kind";
 import { normalizeShakedownPassCount } from "./shakedown-passes";
 import {
   normalizeCyNational,
+  normalizeMixNovice,
   normalizeRallySeries,
 } from "./dual-series";
 import { normalizeSpeedBestMode } from "./results-timing";
@@ -282,6 +283,7 @@ function normalizeEntry(raw: unknown): Entry {
     coDriverCountryCode: normalizeCountryCode(o.coDriverCountryCode),
     series: normalizeRallySeries(o.series),
     cyNational: normalizeCyNational(o.cyNational),
+    mixNovice: normalizeMixNovice(o.mixNovice),
   };
 }
 

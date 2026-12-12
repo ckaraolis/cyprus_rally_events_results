@@ -34,12 +34,43 @@ export function normalizeCyNational(raw: unknown): boolean {
   return false;
 }
 
+export function normalizeMixNovice(raw: unknown): boolean {
+  if (raw === true || raw === 1) return true;
+  if (typeof raw === "string") {
+    const v = raw.trim().toLowerCase();
+    return (
+      v === "yes" ||
+      v === "y" ||
+      v === "true" ||
+      v === "1" ||
+      v === "mix" ||
+      v === "novice" ||
+      v === "mix/novice"
+    );
+  }
+  return false;
+}
+
 export function entrySeries(entry: Pick<Entry, "series">): RallySeries {
   return normalizeRallySeries(entry.series);
 }
 
 export function entryCyNational(entry: Pick<Entry, "cyNational">): boolean {
   return entry.cyNational === true;
+}
+
+export function entryMixNovice(entry: Pick<Entry, "mixNovice">): boolean {
+  return entry.mixNovice === true;
+}
+
+/** LEG 1 (and Leg-1 stage sheets): hide Mix/Novice crews. LEG 2+: keep them. */
+export function filterEntriesForLegVisibility<T extends Pick<Entry, "mixNovice">>(
+  entries: T[],
+  leg: number,
+): T[] {
+  const n = Number.isFinite(leg) && leg >= 1 ? Math.floor(leg) : 1;
+  if (n !== 1) return entries;
+  return entries.filter((e) => !entryMixNovice(e));
 }
 
 export function filterEntriesBySeries(
@@ -59,7 +90,7 @@ export function seriesLabel(series: RallySeries): string {
 
 export type EntrySeriesFlagsMap = Record<
   string,
-  { series: RallySeries; cyNational: boolean }
+  { series: RallySeries; cyNational: boolean; mixNovice: boolean }
 >;
 
 export function normalizeEntrySeriesFlagsMap(raw: unknown): EntrySeriesFlagsMap {
@@ -73,6 +104,7 @@ export function normalizeEntrySeriesFlagsMap(raw: unknown): EntrySeriesFlagsMap 
     out[entryId] = {
       series: normalizeRallySeries(o.series),
       cyNational: normalizeCyNational(o.cyNational),
+      mixNovice: normalizeMixNovice(o.mixNovice),
     };
   }
   return out;
@@ -84,6 +116,7 @@ export function buildEntrySeriesFlagsMap(entries: Entry[]): EntrySeriesFlagsMap 
     out[e.id] = {
       series: entrySeries(e),
       cyNational: entryCyNational(e),
+      mixNovice: entryMixNovice(e),
     };
   }
   return out;
@@ -98,11 +131,13 @@ export function applyEntrySeriesFlags(
       ...entry,
       series: entry.series ?? "merc",
       cyNational: entry.cyNational === true,
+      mixNovice: entry.mixNovice === true,
     };
   }
   return {
     ...entry,
     series: flags.series,
     cyNational: flags.cyNational,
+    mixNovice: flags.mixNovice,
   };
 }

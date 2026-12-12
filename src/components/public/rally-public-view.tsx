@@ -58,6 +58,7 @@ import {
 } from "@/lib/rally/results-timing";
 import {
   filterEntriesBySeries,
+  filterEntriesForLegVisibility,
   RALLY_SERIES_OPTIONS,
   seriesLabel,
   usesDualSeriesEvent,
@@ -529,6 +530,24 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
     resultsStripItems.find((x) => x.id === selectedStripId) ??
     resultsStripItems[0] ??
     null;
+  /** Mix/Novice crews are hidden on LEG 1 stage/leg sheets; shown from LEG 2. */
+  const entriesForSelectedLiveResults = useMemo(() => {
+    const base = entriesForStageResults;
+    if (event.type !== "rally" || !selectedStripItem) return base;
+    if (selectedStripItem.type === "legEnd") {
+      return filterEntriesForLegVisibility(base, selectedStripItem.leg);
+    }
+    if (
+      selectedStripItem.type === "stage" &&
+      isCompetitiveStage(selectedStripItem.stage)
+    ) {
+      return filterEntriesForLegVisibility(
+        base,
+        stageLegNumber(selectedStripItem.stage),
+      );
+    }
+    return base;
+  }, [entriesForStageResults, event.type, selectedStripItem]);
   /**
    * Competitive SS from the first up to the selected stage (all legs in order).
    * LEG2 After-SS therefore continues from LEG1’s last overall. Cancelled stages
@@ -1179,7 +1198,7 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
                 </div>
                 <div className="min-w-0 overflow-x-auto">
                   {entriesStartedSorted.length > 0 &&
-                  entriesForStageResults.length === 0 ? (
+                  entriesForSelectedLiveResults.length === 0 ? (
                     <p className="p-6 text-center text-sm text-[var(--ewrc-muted-3)]">
                       No crews in this class. Adjust the Class filter above.
                     </p>
@@ -1199,12 +1218,12 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
                     event.type === "rally" &&
                     effectiveRallyStageView === "afterStage" ? (
                       <CumulativeAfterStageTable
-                        entries={entriesForStageResults}
+                        entries={entriesForSelectedLiveResults}
                         stages={cumulativeStagesUpToSelected}
                       />
                     ) : (
                       <StageTimesTable
-                        entries={entriesForStageResults}
+                        entries={entriesForSelectedLiveResults}
                         stage={
                           event.type === "rally"
                             ? selectedStripItem.stage
@@ -1214,7 +1233,7 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
                     )
                   ) : (
                     <LegResultsTable
-                      entries={entriesForStageResults}
+                      entries={entriesForSelectedLiveResults}
                       leg={selectedStripItem.leg}
                       stagesInLeg={competitiveStagesForLegResults(
                         event.stages,

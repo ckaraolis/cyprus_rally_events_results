@@ -99,6 +99,11 @@ export interface Entry {
    * Default false when unset.
    */
   cyNational?: boolean;
+  /**
+   * Mix / Novice: hidden from LEG 1 results; shown only on LEG 2+ results.
+   * Default false when unset.
+   */
+  mixNovice?: boolean;
 }
 
 /** Admin starting order for one rally leg (TC / ceremonial start list). */
