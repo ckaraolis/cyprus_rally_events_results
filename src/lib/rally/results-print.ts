@@ -144,16 +144,28 @@ export function buildLandscapeResultsPdfHtml(input: {
   const shouldCenter = (colIdx: number) =>
     colIdx <= 1 || colIdx >= centerFrom;
 
+  /** LEG sheets: Penalty sits just before Total and Diff. */
+  const penaltyColIdx =
+    legLayout && input.columns.length >= 3 ? input.columns.length - 3 : -1;
+
+  const cellClassAttr = (colIdx: number) => {
+    const classes = [
+      shouldCenter(colIdx) ? "c" : "",
+      colIdx === penaltyColIdx ? "pen" : "",
+    ].filter(Boolean);
+    return classes.length ? ` class="${classes.join(" ")}"` : "";
+  };
+
   const bodyHtml =
     input.tableRows.length > 0
       ? input.tableRows
           .map(
             (r) =>
               `<tr>${r
-                .map((v, colIdx) => {
-                  const center = shouldCenter(colIdx);
-                  return `<td${center ? ' class="c"' : ""}>${escapeHtml(v)}</td>`;
-                })
+                .map(
+                  (v, colIdx) =>
+                    `<td${cellClassAttr(colIdx)}>${escapeHtml(v)}</td>`,
+                )
                 .join("")}</tr>`,
           )
           .join("")
@@ -172,7 +184,7 @@ export function buildLandscapeResultsPdfHtml(input: {
       ${passCols}
     </colgroup>`;
   } else if (legLayout && legStageCount > 0) {
-    // Reserve four trailing time cols (SS Times, Penalty, Total, Diff).
+    // Trailing: SS Times, Penalty (narrow), Total, Diff.
     const ssCols = Array.from(
       { length: legStageCount },
       () => '<col class="c-ss" />',
@@ -181,14 +193,14 @@ export function buildLandscapeResultsPdfHtml(input: {
       <col class="c-pos" /><col class="c-num" />
       <col class="c-driver" /><col class="c-codriver" /><col class="c-car" /><col class="c-class" />
       ${ssCols}
-      <col class="c-time" /><col class="c-time" /><col class="c-time" /><col class="c-diff" />
+      <col class="c-time" /><col class="c-penalty" /><col class="c-time" /><col class="c-diff" />
     </colgroup>`;
   } else if (rallyLayout && colCount >= 10) {
-    // Pos, #, Driver, Co-driver, Car, Class, SS Time(s), Penalty, Total time, Diff
+    // Pos, #, Driver, Co-driver, Car, Class, SS Time(s), Penalty (narrow), Total time, Diff
     colgroup = `<colgroup>
       <col class="c-pos" /><col class="c-num" />
       <col class="c-driver" /><col class="c-codriver" /><col class="c-car" /><col class="c-class" />
-      <col class="c-time" /><col class="c-time" /><col class="c-time" /><col class="c-diff" />
+      <col class="c-time" /><col class="c-penalty" /><col class="c-time" /><col class="c-diff" />
     </colgroup>`;
   } else if (speedLayout && colCount >= 8) {
     // Pos, #, Driver, Car, then equal Class / runs / Best / Diff
@@ -214,6 +226,9 @@ export function buildLandscapeResultsPdfHtml(input: {
   const legDriverWidthPct = legStageCount >= 6 ? 11.0 : legStageCount >= 4 ? 12.0 : 13.2;
   const legCarWidthPct = legStageCount >= 6 ? 9.0 : 11;
   const legTimeWidthPct = legStageCount >= 6 ? 5.6 : legStageCount >= 4 ? 6.0 : 6.4;
+  // Penalty is usually mm:ss — keep it narrow so SS / Total / Diff fit on the page.
+  const legPenaltyWidthPct =
+    legStageCount >= 6 ? 3.4 : legStageCount >= 4 ? 3.8 : 4.2;
   const driverWidthPct = shakedownLayout
     ? "16%"
     : legLayout
@@ -227,6 +242,11 @@ export function buildLandscapeResultsPdfHtml(input: {
   const classWidthPct = legLayout ? "4.2%" : "4.8%";
   const passWidthPct = "7.2%";
   const timeWidthPct = legLayout ? `${legTimeWidthPct}%` : "7.2%";
+  const penaltyWidthPct = legLayout
+    ? `${legPenaltyWidthPct}%`
+    : rallyLayout
+      ? "4.8%"
+      : timeWidthPct;
   const speedEqualCount = speedLayout ? Math.max(1, colCount - 4) : 1;
   // Pos+#+Driver+Car ≈ 2.2+1.8+14.5+12.5 = 31%; remainder shared equally.
   const speedEqualWidthPct = `${((100 - 2.2 - 1.8 - 14.5 - 12.5) / speedEqualCount).toFixed(2)}%`;
@@ -266,6 +286,8 @@ export function buildLandscapeResultsPdfHtml(input: {
   col.c-ss { width: ${legSsWidthPct}%; }
   col.c-pass { width: ${passWidthPct}; }
   col.c-time { width: ${timeWidthPct}; }
+  col.c-penalty { width: ${penaltyWidthPct}; }
+  th.pen, td.pen { padding-left: 0.3mm; padding-right: 0.3mm; white-space: nowrap; overflow: visible; word-wrap: normal; }
   col.c-diff { width: ${timeWidthPct}; }
   col.c-eq { width: ${speedEqualWidthPct}; }
   .footnote { margin: 3mm 0 0; font-size: 8pt; font-weight: 500; color: #333; }
@@ -273,8 +295,14 @@ export function buildLandscapeResultsPdfHtml(input: {
   @media screen { body { padding: 12px; background: #e8e8e8; } .page { background: #fff; padding: 8mm; box-shadow: 0 1px 6px rgba(0,0,0,.2); } }
   </style></head><body><div class="page">${headerHtml}<table>${colgroup}<thead><tr>${input.columns
     .map((c, colIdx) => {
-      const cls = shouldCenter(colIdx) ? "c" : "l";
-      return `<th class="${cls}">${escapeHtml(c)}</th>`;
+      const cls = [
+        shouldCenter(colIdx) ? "c" : "l",
+        colIdx === penaltyColIdx ? "pen" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const label = colIdx === penaltyColIdx ? "Pen." : c;
+      return `<th class="${cls}">${escapeHtml(label)}</th>`;
     })
     .join("")}</tr></thead><tbody>${bodyHtml}</tbody></table>${
       input.footnote?.trim()

@@ -1871,7 +1871,16 @@ function LegResultsTable({
             </th>
           ))}
           <th className="w-20 !text-center">SS Times</th>
-          <th className="w-20 !text-center">Penalty</th>
+          <th
+            className={
+              resultLeg === 1
+                ? "ewrc-col-penalty w-12 whitespace-nowrap !text-center"
+                : "w-20 !text-center"
+            }
+            title={resultLeg === 1 ? "Penalty" : undefined}
+          >
+            {resultLeg === 1 ? "Pen." : "Penalty"}
+          </th>
           <th className="w-24 !text-center">Total</th>
           <th className="w-20 !text-center">Diff</th>
         </tr>
@@ -1914,7 +1923,13 @@ function LegResultsTable({
                   ? rowOutcome
                   : formatDurationMs(ssTimesMs)}
               </td>
-              <td className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-heading)] sm:text-xs">
+              <td
+                className={
+                  resultLeg === 1
+                    ? "ewrc-col-penalty align-middle whitespace-nowrap !text-center font-mono text-[11px] text-[var(--ewrc-heading)] sm:text-xs"
+                    : "align-middle !text-center font-mono text-[11px] text-[var(--ewrc-heading)] sm:text-xs"
+                }
+              >
                 {penaltyMs > 0 ? formatDurationMs(penaltyMs) : "—"}
               </td>
               <td className="align-middle !text-center font-mono text-[11px] text-[var(--ewrc-strong)] sm:text-xs">

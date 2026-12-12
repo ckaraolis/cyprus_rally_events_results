@@ -221,6 +221,17 @@ body {
   vertical-align: middle;
 }
 
+/* LEG 1: Penalty is usually mm:ss — keep the column narrow so the sheet fits. */
+.ewrc-table th.ewrc-col-penalty,
+.ewrc-table td.ewrc-col-penalty {
+  width: 3.25rem;
+  max-width: 4.25rem;
+  padding-left: 0.28rem;
+  padding-right: 0.28rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .ewrc-table tbody tr:last-child td {
   border-bottom: none;
 }
@@ -270,5 +281,11 @@ body {
 
   .ewrc-table .font-mono {
     font-size: 11px;
+  }
+
+  .ewrc-table th.ewrc-col-penalty,
+  .ewrc-table td.ewrc-col-penalty {
+    padding-left: 0.18rem;
+    padding-right: 0.18rem;
   }
 }
