@@ -1225,6 +1225,11 @@ export function EventEditor({ event: initial }: Props) {
           const res = await replaceEntries(eventId, batch);
           if (!res.ok) {
             console.error("Live timing save failed:", res.error);
+            // Retry this batch unless a newer one was already queued.
+            if (!liveSaveQueuedRef.current) {
+              liveSaveQueuedRef.current = batch;
+            }
+            await new Promise((r) => setTimeout(r, 400));
             continue;
           }
           // Only mark saved if nothing newer was applied while this write ran.
@@ -1632,9 +1637,20 @@ export function EventEditor({ event: initial }: Props) {
                     );
                     return;
                   }
-                  if (bibAssignType !== "MANUAL") {
+                  // GPS off: accept keypad MANUAL (and missing type — some ALGE
+                  // payloads omit it). Still ignore SEQUENTIAL auto-bib.
+                  const isSequential =
+                    bibAssignType === "SEQUENTIAL" ||
+                    bibAssignType === "SEQ" ||
+                    bibAssignType.startsWith("SEQ");
+                  const isManual =
+                    !bibAssignType ||
+                    bibAssignType === "MANUAL" ||
+                    bibAssignType.startsWith("MANUAL") ||
+                    bibAssignType === "KEYPAD";
+                  if (isSequential || !isManual) {
                     setStreamInfo(
-                      `Connected (${topicLabel}) · ignored #${startNumber} (${bibAssignType || "no type"} — MANUAL only) (${sub.topic})`,
+                      `Connected (${topicLabel}) · ignored #${startNumber} (${bibAssignType || "no type"} — SEQUENTIAL/auto bib ignored; use MANUAL keypad) (${sub.topic})`,
                     );
                     return;
                   }
@@ -1647,45 +1663,46 @@ export function EventEditor({ event: initial }: Props) {
                   Number.isNaN(timeOffsetNum) ? 0 : timeOffsetNum,
                   clockDigits,
                 );
-                let matched = false;
                 // All rally stage starts (SS, Shakedown, Qualify) round to the nearest minute.
                 // Finish times stay exact (incl. thousandths on Shakedown/Qualify).
                 const triggerTime =
                   metaRef.current.type === "rally" && activeTrigger === "start"
                     ? roundRallyStartClockToNearestMinute(rawTriggerTime)
                     : rawTriggerTime;
-                let nextEntriesSnapshot: Entry[] | null = null;
-                setEntries((prev) => {
-                  const next = prev.map((x) => {
-                    if (Math.floor(Number(x.startNumber)) !== startNumber) return x;
-                    matched = true;
-                    return applyTriggerTimingValue(
-                      x,
-                      activeTrigger,
-                      triggerTime,
-                      activeRallyStageId,
-                    );
-                  });
-                  nextEntriesSnapshot = next;
-                  // Sync ref immediately — do not wait for useEffect, or autosave can
-                  // persist a pre-trigger snapshot and wipe the new start/finish time.
-                  entriesRef.current = next;
-                  timingSaveGenRef.current += 1;
-                  return next;
+                // Apply from entriesRef (serialized via algeTriggerChainRef) — do not
+                // rely on setState updater side effects, which can run later and skip saves.
+                const prevEntries = entriesRef.current;
+                let matched = false;
+                let applied = false;
+                const nextEntries = prevEntries.map((x) => {
+                  if (Math.floor(Number(x.startNumber)) !== startNumber) return x;
+                  matched = true;
+                  const updated = applyTriggerTimingValue(
+                    x,
+                    activeTrigger,
+                    triggerTime,
+                    activeRallyStageId,
+                  );
+                  if (updated !== x) applied = true;
+                  return updated;
                 });
-                if (matched && nextEntriesSnapshot) {
-                  queueLiveEntriesSave(nextEntriesSnapshot);
-                  // Keep autosave path active too, so trigger-applied times are always persisted.
+                if (matched && applied) {
+                  entriesRef.current = nextEntries;
+                  timingSaveGenRef.current += 1;
+                  setEntries(nextEntries);
+                  queueLiveEntriesSave(nextEntries);
                   queueTimingAutosave();
                 }
                 setStreamInfo(
-                  matched
+                  matched && applied
                     ? `Connected (${topicLabel}) · #${startNumber} ${activeTrigger}=${triggerTime}${
                         triggerTime !== rawTriggerTime
                           ? ` (from ${rawTriggerTime})`
                           : ""
                       }${gpsNote} (${sub.topic})`
-                    : `Connected (${topicLabel}) · trigger for #${startNumber} received, but no matching entry${gpsNote} (${sub.topic})`,
+                    : matched
+                      ? `Connected (${topicLabel}) · #${startNumber} ${activeTrigger} ignored (no open slot / stage) (${sub.topic})`
+                      : `Connected (${topicLabel}) · trigger for #${startNumber} received, but no matching entry${gpsNote} (${sub.topic})`,
                 );
               } catch (e) {
                 setStreamInfo(
@@ -4580,11 +4597,11 @@ export function EventEditor({ event: initial }: Props) {
                 <strong>Live</strong> (set on the Stages tab). If the stage is{" "}
                 <strong>Completed</strong> or <strong>pending</strong>, enter times
                 manually; stream triggers are ignored. Unless{" "}
-                <strong>Auto car number from GPS</strong> is on, only ALGE bib
-                type <strong>MANUAL</strong> is applied —{" "}
-                <strong>SEQUENTIAL</strong> triggers are ignored. Finish device
-                IDs are saved per stage so multiple Live stages can use different
-                finish devices at the same time.
+                <strong>Auto car number from GPS</strong> is on, ALGE{" "}
+                <strong>MANUAL</strong> keypad bibs are applied (missing type is
+                accepted too) — <strong>SEQUENTIAL</strong> auto-bibs are
+                ignored. Finish device IDs are saved per stage so multiple Live
+                stages can use different finish devices at the same time.
               </p>
             )}
             {meta.type === "speed" ? (
