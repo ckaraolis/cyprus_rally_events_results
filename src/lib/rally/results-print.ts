@@ -228,7 +228,7 @@ export function buildLandscapeResultsPdfHtml(input: {
   const legTimeWidthPct = legStageCount >= 6 ? 5.6 : legStageCount >= 4 ? 6.0 : 6.4;
   // Penalty is usually mm:ss — keep it narrow so SS / Total / Diff fit on the page.
   const legPenaltyWidthPct =
-    legStageCount >= 6 ? 3.4 : legStageCount >= 4 ? 3.8 : 4.2;
+    legStageCount >= 6 ? 4.8 : legStageCount >= 4 ? 5.0 : 5.4;
   const driverWidthPct = shakedownLayout
     ? "16%"
     : legLayout

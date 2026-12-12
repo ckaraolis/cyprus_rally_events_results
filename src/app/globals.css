@@ -225,7 +225,6 @@ body {
 .ewrc-table th.ewrc-col-penalty,
 .ewrc-table td.ewrc-col-penalty {
   width: 3.25rem;
-  max-width: 4.25rem;
   padding-left: 0.28rem;
   padding-right: 0.28rem;
   letter-spacing: 0.02em;
