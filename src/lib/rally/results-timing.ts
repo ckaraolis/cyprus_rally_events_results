@@ -1,9 +1,7 @@
-import { entryMixNovice } from "./dual-series";
 import {
   competitiveStageNumber,
   isCompetitiveStage,
   isPreEventStage,
-  stageLegNumber,
 } from "./stage-kind";
 import {
   parseStageTimingBlobEntry,
@@ -383,26 +381,13 @@ export type RallyOverallRankRow = {
 };
 
 /**
- * Stages that count toward overall / After-SS totals for a crew.
- * Mix/Novice join on LEG 2 — LEG 1 stages are ignored for their totals.
- */
-export function stagesCountingForEntryOverall(
-  stages: Stage[],
-  entry: Pick<Entry, "mixNovice">,
-): Stage[] {
-  const active = stagesCountingInOverall(stages);
-  if (!entryMixNovice(entry)) return active;
-  return active.filter((st) => stageLegNumber(st) >= 2);
-}
-
-/**
  * Overall classification after a set of stages (After SSx):
  * (0) crews timed on every stage, by total,
  * (1) RET / DNF only when that outcome is on the *last* stage (this After SSx),
  * (2) DNS only when that outcome is on the *last* stage.
  * A DNF on SS3 appears on After SS3 only — not on After SS4 / later.
  * Incomplete crews (no times and no outcome on this stage) are omitted.
- * Mix/Novice: only LEG 2+ stages are required (they are hidden on LEG 1).
+ * Mix/Novice: hidden on LEG 1 sheets, but LEG 1 times still count on LEG 2 / After-SS.
  */
 export function buildRallyOverallRanking(
   entries: Entry[],
@@ -412,31 +397,17 @@ export function buildRallyOverallRanking(
   // Skip cancelled stages so After SSx matches the previous overall when SSx is cancelled.
   const activeStages = stagesCountingInOverall(stages);
   if (activeStages.length === 0) return [];
+  const stageOrders = new Set(activeStages.map((s) => s.order));
+  const throughOrder = Math.max(...activeStages.map((s) => s.order));
   return entries
     .map((row) => {
-      const countingStages = stagesCountingForEntryOverall(activeStages, row);
-      // Mix/Novice on a LEG1-only sheet: omit (also filtered earlier).
-      if (countingStages.length === 0) {
-        return {
-          row,
-          ssTimesMs: null,
-          penaltyMs: 0,
-          totalMs: null,
-          tier: null as 0 | 1 | 2 | null,
-          statusLabel: null,
-        };
-      }
-      const stageOrders = new Set(countingStages.map((s) => s.order));
-      const throughOrder = Math.max(...countingStages.map((s) => s.order));
-      const stageCells = countingStages.map((st) => {
+      const stageCells = activeStages.map((st) => {
         const values = getRallyStageTimingValues(row, st.id);
         const cell = resolveRallyStageCell(row, st);
         const jumpMs = parsePenaltyDurationMs(values.penaltyValue) ?? 0;
         return { cell, jumpMs, ssMs: cell.durationMs };
       });
-      // Retirement status still comes from the sheet's last stage (selected After SSx).
-      const lastSheetStage = activeStages[activeStages.length - 1]!;
-      const lastOutcome = resolveRallyStageCell(row, lastSheetStage).outcome;
+      const lastOutcome = stageCells[stageCells.length - 1]?.cell.outcome ?? null;
       const allTimed =
         stageCells.every((c) => c.cell.outcome == null && c.ssMs != null);
       const ssTimesMs = allTimed
@@ -465,16 +436,11 @@ export function buildRallyOverallRanking(
         tier = 0;
       } else if (lastOutcome === "RET" || lastOutcome === "DNF") {
         // Only list retirements on the After SS sheet for the stage they went out.
-        // Mix/Novice: only when that stage is LEG 2+ (they don't run LEG 1).
-        if (!entryMixNovice(row) || stageLegNumber(lastSheetStage) >= 2) {
-          tier = 1;
-          statusLabel = lastOutcome;
-        }
+        tier = 1;
+        statusLabel = lastOutcome;
       } else if (lastOutcome === "DNS") {
-        if (!entryMixNovice(row) || stageLegNumber(lastSheetStage) >= 2) {
-          tier = 2;
-          statusLabel = "DNS";
-        }
+        tier = 2;
+        statusLabel = "DNS";
       }
 
       return { row, ssTimesMs, penaltyMs, totalMs, tier, statusLabel };

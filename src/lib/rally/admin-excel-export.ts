@@ -1,10 +1,7 @@
 import type { Entry, Stage } from "@/lib/rally/types";
 import { formatNameWithNationality } from "@/lib/flags";
 import { downloadExcelTable } from "@/lib/rally/download-excel";
-import {
-  entryMixNovice,
-  filterEntriesForLegVisibility,
-} from "@/lib/rally/dual-series";
+import { filterEntriesForLegVisibility } from "@/lib/rally/dual-series";
 import { resolveStartingOrderTime, startingOrderScopeLabel } from "@/lib/rally/leg-starting-order";
 import {
   isCompetitiveStage,
@@ -428,15 +425,12 @@ export async function exportRallyLegExcel(
     .filter((st) => stageLegNumber(st) >= 2 && !isStageCancelled(st))
     .every((st) => isStageSettledForLeg(st));
   const totalsReady = resultLeg === 1 || laterLegStagesSettled;
+  const legOrders = new Set(stagesInLeg.map((s) => s.order));
   const ranked = filterEntriesForLegVisibility(started(entries), resultLeg).map(
     (row) => {
-    const mix = entryMixNovice(row);
-    const countsForTotal = (st: Stage) =>
-      !isStageCancelled(st) && (!mix || stageLegNumber(st) >= 2);
     let jumpMs = 0;
     const stageTexts: string[] = [];
     const ssDurations: Array<number | null> = [];
-    const countingOrders = new Set<number>();
     let outcome: string | null = null;
     for (const st of stagesInLeg) {
       if (isStageCancelled(st)) {
@@ -450,31 +444,25 @@ export async function exportRallyLegExcel(
         st.progressStatus !== "stopped"
       ) {
         stageTexts.push("—");
-        if (countsForTotal(st)) ssDurations.push(null);
+        ssDurations.push(null);
         continue;
       }
       const v = stageValues(row, st.id);
       const cell = resolveRallyStageCell(row, st);
       const pen = parsePenaltyMs(v.penalty) ?? 0;
-      const include = countsForTotal(st);
-      if (include) {
-        jumpMs += pen;
-        countingOrders.add(st.order);
-      }
+      jumpMs += pen;
       if (cell.outcome) {
         stageTexts.push(cell.outcome);
-        if (include) {
-          ssDurations.push(null);
-          if (!outcome) outcome = cell.outcome;
-          else if (cell.outcome === "DNS") outcome = "DNS";
-          else if (cell.outcome === "RET" && outcome !== "DNS") outcome = "RET";
-          else if (cell.outcome === "DNF" && outcome !== "DNS" && outcome !== "RET") {
-            outcome = "DNF";
-          }
+        ssDurations.push(null);
+        if (!outcome) outcome = cell.outcome;
+        else if (cell.outcome === "DNS") outcome = "DNS";
+        else if (cell.outcome === "RET" && outcome !== "DNS") outcome = "RET";
+        else if (cell.outcome === "DNF" && outcome !== "DNS" && outcome !== "RET") {
+          outcome = "DNF";
         }
       } else {
         stageTexts.push(formatDurationMs(cell.durationMs));
-        if (include) ssDurations.push(cell.durationMs);
+        ssDurations.push(cell.durationMs);
       }
     }
     const allTimed =
@@ -482,7 +470,7 @@ export async function exportRallyLegExcel(
       ssDurations.length > 0 &&
       ssDurations.every((d) => d != null);
     const eventMs = totalsReady
-      ? eventPenaltyMs(row, undefined, countingOrders)
+      ? eventPenaltyMs(row, undefined, legOrders)
       : 0;
     const ssTimesMs = allTimed
       ? ssDurations.reduce((sum, d) => sum + (d ?? 0), 0)

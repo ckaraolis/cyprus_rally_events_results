@@ -57,7 +57,6 @@ import {
   worstLegRowOutcome,
 } from "@/lib/rally/results-timing";
 import {
-  entryMixNovice,
   filterEntriesBySeries,
   filterEntriesForLegVisibility,
   RALLY_SERIES_OPTIONS,
@@ -1755,17 +1754,9 @@ function LegResultsTable({
   );
   const totalsReady = resultLeg === 1 || laterLegStagesSettled;
   const sorted = useMemo((): LegRow[] => {
+    const legOrders = new Set(stagesInLeg.map((s) => s.order));
+    const countingStages = stagesInLeg.filter((st) => !isStageCancelled(st));
     const rows: LegRow[] = entries.map((row) => {
-      const mix = entryMixNovice(row);
-      // Mix/Novice join on LEG 2 — only LEG 2+ stages count toward their total.
-      const countsForTotal = (st: Stage) =>
-        !isStageCancelled(st) && (!mix || stageLegNumber(st) >= 2);
-      const countingStageIndexes = stagesInLeg
-        .map((st, i) => (countsForTotal(st) ? i : -1))
-        .filter((i) => i >= 0);
-      const countingOrders = new Set(
-        countingStageIndexes.map((i) => stagesInLeg[i]!.order),
-      );
       let jumpPenaltyMs = 0;
       const cells = stagesInLeg.map((st) => {
         // Cancelled SS: always "—" (no times count).
@@ -1783,7 +1774,7 @@ function LegResultsTable({
         ) {
           return { outcome: null, durationMs: null };
         }
-        if (countsForTotal(st)) jumpPenaltyMs += pen;
+        jumpPenaltyMs += pen;
         const cell = resolveRallyStageCell(row, st);
         // Per-SS cell is pure stage time; jump starts are in Penalty.
         return {
@@ -1791,14 +1782,15 @@ function LegResultsTable({
           durationMs: cell.durationMs,
         };
       });
-      const countingCells = countingStageIndexes.map((i) => cells[i]!);
+      // Mix/Novice: LEG 1 times still count on LEG 2 sheets (hidden only on LEG 1 results).
+      const countingCells = cells.filter((_, i) => !isStageCancelled(stagesInLeg[i]!));
       const rowOutcome = worstLegRowOutcome(countingCells);
       const allTimedNoOutcome =
-        countingCells.length > 0 &&
+        countingStages.length > 0 &&
         countingCells.every((c) => c.outcome == null && c.durationMs != null);
       const eventPenaltyMs = totalsReady
         ? getRallyEventPenaltyItems(row)
-            .filter((item) => countingOrders.has(item.afterStageOrder))
+            .filter((item) => legOrders.has(item.afterStageOrder))
             .reduce(
               (sum, item) => sum + (parsePenaltyDurationMs(item.penalty) ?? 0),
               0,
