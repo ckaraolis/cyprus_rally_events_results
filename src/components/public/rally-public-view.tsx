@@ -71,7 +71,6 @@ const RALLY_TABS = [
   { id: "stage-results", label: "Live results" },
   { id: "itinerary", label: "Itinerary" },
   { id: "entries", label: "Entry List" },
-  { id: "retirements", label: "Retirements" },
   { id: "penalty", label: "Penalty" },
   { id: "final-results", label: "Official Final Results" },
   { id: "official-notice-board", label: "Official Notice Board" },
@@ -1415,34 +1414,6 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
                 No entries yet. Add crews in Admin → Events.
               </p>
             ) : null}
-          </div>
-        ) : null}
-
-        {tab === "retirements" ? (
-          <div className="ewrc-panel overflow-hidden p-0">
-            <p className="border-b border-[var(--ewrc-border)] px-4 py-3 text-sm text-[var(--ewrc-muted-2)]">
-              Retirements will be listed here (manual or from timing feed).
-            </p>
-            <div className="overflow-x-auto">
-              <table className="ewrc-table min-w-[640px] w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className="w-12 text-right">#</th>
-                    <th className="w-14 text-right">No.</th>
-                    <th>Crew</th>
-                    <th>Reason</th>
-                    <th className="w-20">SS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-[var(--ewrc-muted-3)]">
-                      No retirements
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
           </div>
         ) : null}
 
