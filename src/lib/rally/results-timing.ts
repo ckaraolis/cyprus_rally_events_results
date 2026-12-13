@@ -1,7 +1,9 @@
+import { entryMixNovice } from "./dual-series";
 import {
   competitiveStageNumber,
   isCompetitiveStage,
   isPreEventStage,
+  stageLegNumber,
 } from "./stage-kind";
 import {
   parseStageTimingBlobEntry,
@@ -381,13 +383,30 @@ export type RallyOverallRankRow = {
 };
 
 /**
+ * Stages that count toward overall / After-SS / Final for a crew.
+ * Mix/Novice: LEG 2+ always count; LEG 1 stages count only when a time/outcome was set.
+ */
+export function stagesCountingForEntryOverall(
+  stages: Stage[],
+  entry: Pick<Entry, "mixNovice" | "trialStartTime">,
+): Stage[] {
+  const active = stagesCountingInOverall(stages);
+  if (!entryMixNovice(entry)) return active;
+  return active.filter((st) => {
+    if (stageLegNumber(st) >= 2) return true;
+    const cell = resolveRallyStageCell(entry as Entry, st);
+    return cell.outcome != null || cell.durationMs != null;
+  });
+}
+
+/**
  * Overall classification after a set of stages (After SSx):
  * (0) crews timed on every stage, by total,
  * (1) RET / DNF only when that outcome is on the *last* stage (this After SSx),
  * (2) DNS only when that outcome is on the *last* stage.
  * A DNF on SS3 appears on After SS3 only — not on After SS4 / later.
  * Incomplete crews (no times and no outcome on this stage) are omitted.
- * Mix/Novice: hidden on LEG 1 sheets, but LEG 1 times still count on LEG 2 / After-SS.
+ * Mix/Novice appear on After-SS when they have counting-stage times (LEG 1 times included).
  */
 export function buildRallyOverallRanking(
   entries: Entry[],
@@ -397,17 +416,30 @@ export function buildRallyOverallRanking(
   // Skip cancelled stages so After SSx matches the previous overall when SSx is cancelled.
   const activeStages = stagesCountingInOverall(stages);
   if (activeStages.length === 0) return [];
-  const stageOrders = new Set(activeStages.map((s) => s.order));
-  const throughOrder = Math.max(...activeStages.map((s) => s.order));
   return entries
     .map((row) => {
-      const stageCells = activeStages.map((st) => {
+      const countingStages = stagesCountingForEntryOverall(activeStages, row);
+      if (countingStages.length === 0) {
+        return {
+          row,
+          ssTimesMs: null,
+          penaltyMs: 0,
+          totalMs: null,
+          tier: null as 0 | 1 | 2 | null,
+          statusLabel: null,
+        };
+      }
+      const stageOrders = new Set(countingStages.map((s) => s.order));
+      const throughOrder = Math.max(...countingStages.map((s) => s.order));
+      const stageCells = countingStages.map((st) => {
         const values = getRallyStageTimingValues(row, st.id);
         const cell = resolveRallyStageCell(row, st);
         const jumpMs = parsePenaltyDurationMs(values.penaltyValue) ?? 0;
         return { cell, jumpMs, ssMs: cell.durationMs };
       });
-      const lastOutcome = stageCells[stageCells.length - 1]?.cell.outcome ?? null;
+      // Retirement status still comes from the sheet's last stage (selected After SSx).
+      const lastSheetStage = activeStages[activeStages.length - 1]!;
+      const lastOutcome = resolveRallyStageCell(row, lastSheetStage).outcome;
       const allTimed =
         stageCells.every((c) => c.cell.outcome == null && c.ssMs != null);
       const ssTimesMs = allTimed
@@ -482,12 +514,14 @@ export function buildRallyFinalRanking(
 ): RallyFinalRankRow[] {
   const activeStages = stagesCountingInOverall(stages);
   if (activeStages.length === 0) return [];
-  const stageOrders = new Set(activeStages.map((s) => s.order));
-  const throughOrder = Math.max(...activeStages.map((s) => s.order));
 
   const ranked: RallyFinalRankRow[] = [];
   for (const row of entries) {
-    const stageCells = activeStages.map((st) => {
+    const countingStages = stagesCountingForEntryOverall(activeStages, row);
+    if (countingStages.length === 0) continue;
+    const stageOrders = new Set(countingStages.map((s) => s.order));
+    const throughOrder = Math.max(...countingStages.map((s) => s.order));
+    const stageCells = countingStages.map((st) => {
       const values = getRallyStageTimingValues(row, st.id);
       const cell = resolveRallyStageCell(row, st);
       const jumpMs = parsePenaltyDurationMs(values.penaltyValue) ?? 0;

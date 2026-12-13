@@ -354,10 +354,8 @@ export async function exportRallyAfterSsExcel(
   entries: Entry[],
   stages: Stage[],
 ): Promise<void> {
-  const lastStage = stages[stages.length - 1];
-  const visible = lastStage
-    ? startedForStageSheet(entries, lastStage)
-    : started(entries);
+  // After-SS includes Mix/Novice (even when the last stage is LEG 1).
+  const visible = started(entries);
   const ranked = buildRallyOverallRanking(visible, stages);
   const leader = ranked.find((x) => x.tier === 0)?.totalMs ?? null;
   const last = stages[stages.length - 1];

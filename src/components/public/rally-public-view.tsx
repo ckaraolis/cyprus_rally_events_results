@@ -530,24 +530,6 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
     resultsStripItems.find((x) => x.id === selectedStripId) ??
     resultsStripItems[0] ??
     null;
-  /** Mix/Novice crews are hidden on LEG 1 stage/leg sheets; shown from LEG 2. */
-  const entriesForSelectedLiveResults = useMemo(() => {
-    const base = entriesForStageResults;
-    if (event.type !== "rally" || !selectedStripItem) return base;
-    if (selectedStripItem.type === "legEnd") {
-      return filterEntriesForLegVisibility(base, selectedStripItem.leg);
-    }
-    if (
-      selectedStripItem.type === "stage" &&
-      isCompetitiveStage(selectedStripItem.stage)
-    ) {
-      return filterEntriesForLegVisibility(
-        base,
-        stageLegNumber(selectedStripItem.stage),
-      );
-    }
-    return base;
-  }, [entriesForStageResults, event.type, selectedStripItem]);
   /**
    * Competitive SS from the first up to the selected stage (all legs in order).
    * LEG2 After-SS therefore continues from LEG1’s last overall. Cancelled stages
@@ -573,6 +555,33 @@ export function RallyPublicView({ site, event: initialEvent, topCrumb }: Props) 
   const effectiveRallyStageView: "stage" | "afterStage" = showAfterStageTab
     ? rallyStageView
     : "stage";
+  /**
+   * Mix/Novice: hide on LEG 1 stage-only / LEG 1 end sheets.
+   * After-SS overall includes them (LEG 1 times they set still count).
+   */
+  const entriesForSelectedLiveResults = useMemo(() => {
+    const base = entriesForStageResults;
+    if (event.type !== "rally" || !selectedStripItem) return base;
+    if (selectedStripItem.type === "legEnd") {
+      return filterEntriesForLegVisibility(base, selectedStripItem.leg);
+    }
+    if (
+      selectedStripItem.type === "stage" &&
+      isCompetitiveStage(selectedStripItem.stage)
+    ) {
+      if (effectiveRallyStageView === "afterStage") return base;
+      return filterEntriesForLegVisibility(
+        base,
+        stageLegNumber(selectedStripItem.stage),
+      );
+    }
+    return base;
+  }, [
+    entriesForStageResults,
+    event.type,
+    selectedStripItem,
+    effectiveRallyStageView,
+  ]);
   const normalizedLogoUrl = useMemo(
     () => normalizeLogoUrl(event.logoUrl),
     [event.logoUrl],

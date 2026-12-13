@@ -755,10 +755,9 @@ export async function printRallyStageResultsPdf(
       const defaultSubject = `Overall Classification after ${stageHeadingLabel(stage, allStages)}`;
       return printHtmlDocument(
         ({ subject, series }) => {
+          // After-SS includes Mix/Novice (even when the last stage is LEG 1).
           const tableRows = buildRallyOverallPdfRows(
-            entriesForPrint(input.entries, series, {
-              resultLeg: stageLegNumber(stage),
-            }),
+            entriesForPrint(input.entries, series),
             cumulative,
           );
           return buildLandscapeResultsPdfHtml({

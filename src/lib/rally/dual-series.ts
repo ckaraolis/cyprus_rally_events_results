@@ -64,8 +64,8 @@ export function entryMixNovice(entry: Pick<Entry, "mixNovice">): boolean {
 }
 
 /**
- * LEG 1 (and Leg-1 stage / After-SS sheets): hide Mix/Novice crews.
- * LEG 2+ stage, After-SS, and LEG sheets: show them (LEG 1 times still count).
+ * LEG 1 stage-only / LEG 1 end sheets: hide Mix/Novice crews.
+ * After-SS overall (any leg) and LEG 2+ sheets: show them; LEG 1 times still count.
  */
 export function filterEntriesForLegVisibility<T extends Pick<Entry, "mixNovice">>(
   entries: T[],
