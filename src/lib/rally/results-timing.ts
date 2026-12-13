@@ -566,6 +566,7 @@ export function buildRallyOverallRanking(
  * (0) classified finishers by total time,
  * (1) retirements (RET then DNF).
  * DNS / Start=No crews are omitted (not listed on the final sheet).
+ * End of LEG RET (any leg in this stage set) lists the crew as RET here too.
  *
  * `eventPenaltyMode`:
  * - `through-max` (default): event penalties with afterStageOrder ≤ max stage order
@@ -579,6 +580,7 @@ export function buildRallyFinalRanking(
 ): RallyFinalRankRow[] {
   const activeStages = stagesCountingInOverall(stages);
   if (activeStages.length === 0) return [];
+  const legsInFinal = new Set(activeStages.map((st) => stageLegNumber(st)));
 
   const ranked: RallyFinalRankRow[] = [];
   for (const row of entries) {
@@ -613,10 +615,17 @@ export function buildRallyFinalRanking(
     const totalMs = timeMs != null ? timeMs + penaltyMs : null;
     const rowOutcome = worstLegRowOutcome(stageCells.map((c) => c.cell));
     const nonStarter = row.start === false;
+    const legEndRet = [...legsInFinal].some(
+      (leg) => getRallyLegEndOutcome(row, leg) === "RET",
+    );
 
     let tier: 0 | 1 | null = null;
     let statusLabel: string | null = null;
-    if (totalMs != null) {
+    if (legEndRet) {
+      // End of LEG RET: retired on Final even if all SS times are complete.
+      tier = 1;
+      statusLabel = "RET";
+    } else if (totalMs != null) {
       tier = 0;
     } else if (nonStarter || rowOutcome === "DNS") {
       // Omit DNS from official final — listed on After-SS / stage sheets only.
@@ -628,7 +637,14 @@ export function buildRallyFinalRanking(
       continue;
     }
 
-    ranked.push({ row, timeMs, penaltyMs, totalMs, tier, statusLabel });
+    ranked.push({
+      row,
+      timeMs: legEndRet ? null : timeMs,
+      penaltyMs,
+      totalMs: legEndRet ? null : totalMs,
+      tier,
+      statusLabel,
+    });
   }
 
   return ranked.sort((a, b) => {

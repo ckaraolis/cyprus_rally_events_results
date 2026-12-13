@@ -4627,9 +4627,9 @@ export function EventEditor({ event: initial }: Props) {
               <>
                 Mark <strong>RET</strong> for crews that retire after the last SS of
                 LEG {selectedLegEndLeg} (e.g. in service). Applies to{" "}
-                <strong>LEG Results</strong> only — stage times, After SS, and Final
-                stay unchanged. Only crews with <strong>Start = Yes</strong> appear
-                here.
+                <strong>LEG Results</strong> and <strong>Official Final</strong> —
+                stage times and After SS stay unchanged. Only crews with{" "}
+                <strong>Start = Yes</strong> appear here.
               </>
             ) : (
               <>
