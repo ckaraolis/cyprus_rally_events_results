@@ -34,6 +34,7 @@ import {
   formatDurationMs,
   getRallyEventPenaltyItems,
   getRallyEventPenaltyTotalMs,
+  getRallyLegEndOutcome,
   getRallyStageTimingValues,
   getSpeedRunDurationMs,
   getSpeedRunOutcomeLabel,
@@ -535,12 +536,16 @@ function buildRallyLegPdfSheet(
     });
     // Mix/Novice: LEG 1 times still count on LEG 2 sheets (hidden only on LEG 1 results).
     const countingCells = cells.filter((_, i) => !isStageCancelled(stagesInLeg[i]!));
-    const rowOutcome = worstLegRowOutcome(
+    const stageRowOutcome = worstLegRowOutcome(
       countingCells.map((c) => ({
         outcome: c.outcome,
         durationMs: c.ssMs,
       })),
     );
+    const legEndRet = getRallyLegEndOutcome(row, leg) === "RET";
+    const rowOutcome: "DNS" | "DNF" | "RET" | null = legEndRet
+      ? "RET"
+      : stageRowOutcome;
     const allTimedNoOutcome =
       totalsReady &&
       countingStageCount > 0 &&
@@ -553,9 +558,10 @@ function buildRallyLegPdfSheet(
             0,
           )
       : 0;
-    const ssTimesMs = allTimedNoOutcome
-      ? countingCells.reduce((sum, c) => sum + (c.ssMs ?? 0), 0)
-      : null;
+    const ssTimesMs =
+      allTimedNoOutcome && !legEndRet
+        ? countingCells.reduce((sum, c) => sum + (c.ssMs ?? 0), 0)
+        : null;
     const penaltyMs = jumpPenaltyMs + eventPenaltyMs;
     const totalMs =
       ssTimesMs != null ? ssTimesMs + penaltyMs : null;

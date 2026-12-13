@@ -70,6 +70,71 @@ export function parseRallyStageTimingBlob(raw: string): Record<string, StageTimi
 
 export const RALLY_EVENT_PENALTY_KEY = "__event_penalty__";
 export const RALLY_EVENT_PENALTY_LIST_KEY = "__event_penalties__";
+/** Per-entry map of leg → RET for End of LEG control (LEG sheets only). */
+export const RALLY_LEG_END_KEY = "__leg_end__";
+
+export type RallyLegEndOutcome = "RET";
+
+function parseRallyLegEndMap(
+  raw: string | undefined,
+): Record<string, RallyLegEndOutcome> {
+  const t = (raw ?? "").trim();
+  if (!t.startsWith("{")) return {};
+  try {
+    const parsed = JSON.parse(t) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Record<string, RallyLegEndOutcome> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v === "RET") out[k] = "RET";
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** RET marked on End of LEG control for this itinerary leg (null if clear). */
+export function getRallyLegEndOutcome(
+  row: Pick<Entry, "trialStartTime">,
+  leg: number,
+): RallyLegEndOutcome | null {
+  const n = Number.isFinite(leg) && leg >= 1 ? Math.floor(leg) : 1;
+  const blob = parseRallyStageTimingBlob(row.trialStartTime ?? "");
+  const map = parseRallyLegEndMap(blob[RALLY_LEG_END_KEY]?.penalty);
+  return map[String(n)] === "RET" ? "RET" : null;
+}
+
+/**
+ * Set or clear End of LEG RET for one leg. Returns updated trialStartTime JSON.
+ * Does not touch stage times, After-SS, or Final.
+ */
+export function setRallyLegEndOutcomeOnBlob(
+  trialStartTime: string,
+  leg: number,
+  outcome: RallyLegEndOutcome | null,
+): string {
+  const n = Number.isFinite(leg) && leg >= 1 ? Math.floor(leg) : 1;
+  const blob = parseRallyStageTimingBlob(trialStartTime ?? "");
+  const map = parseRallyLegEndMap(blob[RALLY_LEG_END_KEY]?.penalty);
+  if (outcome === "RET") {
+    map[String(n)] = "RET";
+  } else {
+    delete map[String(n)];
+  }
+  if (Object.keys(map).length === 0) {
+    delete blob[RALLY_LEG_END_KEY];
+  } else {
+    blob[RALLY_LEG_END_KEY] = {
+      startTime: "",
+      finishTime: "",
+      penalty: JSON.stringify(map),
+      penaltyNote: "",
+    };
+  }
+  return JSON.stringify(blob);
+}
 
 export type RallyEventPenaltyItem = {
   id: string;

@@ -24,6 +24,7 @@ import {
   buildRallyOverallRanking,
   formatDiffDurationMs,
   formatDurationMs as formatOverallDurationMs,
+  getRallyLegEndOutcome,
   isStageCancelled,
   isStageSettledForLeg,
   resolveRallyStageCell,
@@ -463,8 +464,11 @@ export async function exportRallyLegExcel(
         ssDurations.push(cell.durationMs);
       }
     }
+    const legEndRet = getRallyLegEndOutcome(row, resultLeg) === "RET";
+    if (legEndRet) outcome = "RET";
     const allTimed =
       totalsReady &&
+      !legEndRet &&
       ssDurations.length > 0 &&
       ssDurations.every((d) => d != null);
     const eventMs = totalsReady

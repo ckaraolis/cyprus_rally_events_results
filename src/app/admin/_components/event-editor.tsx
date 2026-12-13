@@ -57,6 +57,7 @@ import {
   competitiveStages,
   competitiveStagesByLeg,
   competitiveStagesForLegResults,
+  stageLegNumber,
 } from "@/lib/rally/stage-kind";
 import {
   findShakedownPassForTrigger,
@@ -76,8 +77,10 @@ import {
   durationMsToNotionalClocks,
   findRally2ClassBestRef,
   formatDurationMs,
+  getRallyLegEndOutcome,
   listRally2ClassBestRefs,
   RALLY2_NOTIONAL_ADDITION_MS,
+  setRallyLegEndOutcomeOnBlob,
   speedRunLabels,
   stageAllowsRally2,
   type Rally2ClassBestRef,
@@ -117,6 +120,40 @@ type RallyStageTimingBlob = Record<string, StageTimingBlobEntry>;
 const RALLY_PENALTY_KEY = "__event_penalty__";
 /** Multiple event-level penalties (admin Penalties tab); JSON array in `.penalty`. */
 const RALLY_PENALTY_LIST_KEY = "__event_penalties__";
+
+const LEG_END_TIMING_PREFIX = "__leg_end_control_";
+
+function legEndTimingId(leg: number): string {
+  return `${LEG_END_TIMING_PREFIX}${leg}`;
+}
+
+function parseLegEndTimingId(id: string): number | null {
+  if (!id.startsWith(LEG_END_TIMING_PREFIX)) return null;
+  const n = Number.parseInt(id.slice(LEG_END_TIMING_PREFIX.length), 10);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null;
+}
+
+type TimingPickerItem =
+  | { type: "stage"; stage: Stage }
+  | { type: "legEnd"; leg: number };
+
+/** Stage buttons plus End of LEG after the last competitive SS of each leg. */
+function buildTimingPickerItems(stages: Stage[]): TimingPickerItem[] {
+  const items: TimingPickerItem[] = [];
+  for (let i = 0; i < stages.length; i++) {
+    const s = stages[i]!;
+    items.push({ type: "stage", stage: s });
+    if (!isCompetitiveStage(s)) continue;
+    const leg = stageLegNumber(s);
+    const next = stages[i + 1];
+    const nextSameLeg =
+      next != null &&
+      isCompetitiveStage(next) &&
+      stageLegNumber(next) === leg;
+    if (!nextSameLeg) items.push({ type: "legEnd", leg });
+  }
+  return items;
+}
 
 type EventPenaltyItem = {
   id: string;
@@ -895,6 +932,13 @@ export function EventEditor({ event: initial }: Props) {
       return;
     }
     if (sortedStages.some((s) => s.id === rallyTimingStageId)) return;
+    const legEnd = parseLegEndTimingId(rallyTimingStageId);
+    if (legEnd != null) {
+      const legs = new Set(
+        competitiveStagesByLeg(sortedStages).map((g) => g.leg),
+      );
+      if (legs.has(legEnd)) return;
+    }
     setRallyTimingStageId(sortedStages[0]?.id ?? "");
   }, [meta.type, rallyTimingStageId, sortedStages]);
 
@@ -2357,10 +2401,19 @@ export function EventEditor({ event: initial }: Props) {
         : timingRun === "run2"
           ? speedLabels.run2
           : speedLabels.run3;
+  const selectedLegEndLeg =
+    meta.type === "rally" ? parseLegEndTimingId(rallyTimingStageId) : null;
+  const isLegEndTiming = selectedLegEndLeg != null;
   const selectedRallyTimingStage =
-    meta.type === "rally"
-      ? sortedStages.find((s) => s.id === rallyTimingStageId) ?? sortedStages[0] ?? null
+    meta.type === "rally" && !isLegEndTiming
+      ? sortedStages.find((s) => s.id === rallyTimingStageId) ??
+        sortedStages[0] ??
+        null
       : null;
+  const timingPickerItems = useMemo(
+    () => (meta.type === "rally" ? buildTimingPickerItems(sortedStages) : []),
+    [meta.type, sortedStages],
+  );
   const timingFractionDigits: 2 | 3 =
     selectedRallyTimingStage && isPreEventStage(selectedRallyTimingStage)
       ? 3
@@ -2775,6 +2828,29 @@ export function EventEditor({ event: initial }: Props) {
               clear ? "" : marker,
               passIndex,
             )
+          : x,
+      );
+      entriesRef.current = next;
+      timingSaveGenRef.current += 1;
+      return next;
+    });
+    queueTimingAutosave();
+  };
+  /** End of LEG RET — LEG Results only; does not change stage / After-SS / Final. */
+  const setLegEndRetForEntry = (entryId: string, currentlyRet: boolean) => {
+    if (selectedLegEndLeg == null) return;
+    const leg = selectedLegEndLeg;
+    setEntries((prev) => {
+      const next = prev.map((x) =>
+        x.id === entryId
+          ? {
+              ...x,
+              trialStartTime: setRallyLegEndOutcomeOnBlob(
+                x.trialStartTime ?? "",
+                leg,
+                currentlyRet ? null : "RET",
+              ),
+            }
           : x,
       );
       entriesRef.current = next;
@@ -4464,21 +4540,41 @@ export function EventEditor({ event: initial }: Props) {
                   </button>
                 ) : null}
               </>
-            ) : sortedStages.length > 0 ? (
-              sortedStages.map((stage) => {
-                const active = (selectedRallyTimingStage?.id ?? "") === stage.id;
+            ) : timingPickerItems.length > 0 ? (
+              timingPickerItems.map((item) => {
+                if (item.type === "legEnd") {
+                  const id = legEndTimingId(item.leg);
+                  const active = rallyTimingStageId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setRallyTimingStageId(id)}
+                      className={`rounded-lg px-3 py-1.5 text-sm ${
+                        active
+                          ? "bg-red-700 font-medium text-white dark:bg-red-600"
+                          : "border border-zinc-300 text-zinc-700 dark:border-zinc-600 dark:text-zinc-200"
+                      }`}
+                    >
+                      End of LEG {item.leg}
+                    </button>
+                  );
+                }
+                const active =
+                  !isLegEndTiming &&
+                  (selectedRallyTimingStage?.id ?? "") === item.stage.id;
                 return (
                   <button
-                    key={stage.id}
+                    key={item.stage.id}
                     type="button"
-                    onClick={() => setRallyTimingStageId(stage.id)}
+                    onClick={() => setRallyTimingStageId(item.stage.id)}
                     className={`rounded-lg px-3 py-1.5 text-sm ${
                       active
                         ? "bg-red-700 font-medium text-white dark:bg-red-600"
                         : "border border-zinc-300 text-zinc-700 dark:border-zinc-600 dark:text-zinc-200"
                     }`}
                   >
-                    {stageControlLabel(stage, sortedStages)}
+                    {stageControlLabel(item.stage, sortedStages)}
                   </button>
                 );
               })
@@ -4527,21 +4623,33 @@ export function EventEditor({ event: initial }: Props) {
             </div>
           ) : null}
           <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-            Enter start and finish times for each starter on{" "}
-            {meta.type === "speed"
-              ? timingRunLabel
-              : selectedRallyTimingStage
-                ? `${stageControlLabel(selectedRallyTimingStage, sortedStages)} (${selectedRallyTimingStage.name})`
-                : "the selected stage"}
-            . Only crews with <strong>Start = Yes</strong> appear here. Timing values are
-            stored with entries.
-            {meta.type === "rally" ? (
+            {isLegEndTiming ? (
               <>
-                {" "}
-                Shakedown / Qualify times are stored for display but do not count in
-                rally results.
+                Mark <strong>RET</strong> for crews that retire after the last SS of
+                LEG {selectedLegEndLeg} (e.g. in service). Applies to{" "}
+                <strong>LEG Results</strong> only — stage times, After SS, and Final
+                stay unchanged. Only crews with <strong>Start = Yes</strong> appear
+                here.
               </>
-            ) : null}
+            ) : (
+              <>
+                Enter start and finish times for each starter on{" "}
+                {meta.type === "speed"
+                  ? timingRunLabel
+                  : selectedRallyTimingStage
+                    ? `${stageControlLabel(selectedRallyTimingStage, sortedStages)} (${selectedRallyTimingStage.name})`
+                    : "the selected stage"}
+                . Only crews with <strong>Start = Yes</strong> appear here. Timing
+                values are stored with entries.
+                {meta.type === "rally" ? (
+                  <>
+                    {" "}
+                    Shakedown / Qualify times are stored for display but do not count
+                    in rally results.
+                  </>
+                ) : null}
+              </>
+            )}
           </p>
           {meta.type === "speed" ? (
             <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-300">
@@ -4576,6 +4684,7 @@ export function EventEditor({ event: initial }: Props) {
               </button>
             </div>
           ) : null}
+          {!isLegEndTiming ? (
           <>
             {meta.type === "speed" ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -4995,6 +5104,117 @@ export function EventEditor({ event: initial }: Props) {
                 ) : null}
             </div>
           </>
+          ) : null}
+          {isLegEndTiming ? (
+            <>
+              <div className="mt-4 space-y-3 sm:hidden">
+                {timingEntries.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-sm text-zinc-500 dark:border-zinc-600 dark:text-zinc-400">
+                    No starters. Mark crews as Start = Yes in Entries.
+                  </p>
+                ) : null}
+                {timingEntries.map((row) => {
+                  const isRet =
+                    getRallyLegEndOutcome(row, selectedLegEndLeg!) === "RET";
+                  return (
+                    <div
+                      key={`mobile-leg-end-${selectedLegEndLeg}-${row.id}`}
+                      className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-sm text-zinc-600 dark:text-zinc-300">
+                            #{row.startNumber}
+                          </p>
+                          <p className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                            {row.driver || "—"}
+                          </p>
+                          <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                            {row.coDriver || "—"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setLegEndRetForEntry(row.id, isRet)}
+                          className={`rounded border px-3 py-2 text-sm font-medium ${
+                            isRet
+                              ? "border-green-600 bg-green-600 text-white dark:border-green-500 dark:bg-green-500"
+                              : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                          }`}
+                        >
+                          RET
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-4 hidden overflow-x-auto sm:block">
+                <table className="w-full min-w-[420px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-zinc-700">
+                      <th className="pb-2 pr-2 w-14">#</th>
+                      <th className="pb-2 pr-2">Crew</th>
+                      <th className="pb-2 pr-2 w-28">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {timingEntries.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={3}
+                          className="py-8 text-center text-sm text-zinc-500 dark:text-zinc-400"
+                        >
+                          No starters. Mark crews as Start = Yes in Entries.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {timingEntries.map((row) => {
+                      const isRet =
+                        getRallyLegEndOutcome(row, selectedLegEndLeg!) ===
+                        "RET";
+                      return (
+                        <tr
+                          key={`leg-end-${selectedLegEndLeg}-${row.id}`}
+                          className="border-b border-zinc-100 dark:border-zinc-800"
+                        >
+                          <td className="py-2 pr-2 font-mono text-zinc-600 dark:text-zinc-300">
+                            {row.startNumber}
+                          </td>
+                          <td className="py-2 pr-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                                {row.driver || "—"}
+                              </p>
+                              <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                {row.coDriver || "—"}
+                              </p>
+                            </div>
+                          </td>
+                          <td className="py-2 pr-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLegEndRetForEntry(row.id, isRet)
+                              }
+                              className={`rounded border px-2 py-1 text-xs font-medium ${
+                                isRet
+                                  ? "border-green-600 bg-green-600 text-white dark:border-green-500 dark:bg-green-500"
+                                  : "border-zinc-300 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                              }`}
+                            >
+                              RET
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+          <>
           <div className="mt-4 space-y-3 sm:hidden">
             {timingEntries.length === 0 ? (
               <p className="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-sm text-zinc-500 dark:border-zinc-600 dark:text-zinc-400">
@@ -5434,6 +5654,8 @@ export function EventEditor({ event: initial }: Props) {
               </tbody>
             </table>
           </div>
+          </>
+          )}
           {meta.type === "rally" &&
           rally2Modal &&
           selectedRallyTimingStage &&
